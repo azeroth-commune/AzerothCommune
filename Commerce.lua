@@ -570,8 +570,12 @@ end
 
 -- La première demande après la connexion reste parfois sans réponse (26 et 27/11/2026), une deuxième passe : une
 -- relance automatique au bout de 20 s si l'HV est encore ouvert, puis le dire.
+-- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
+-- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
 local function requestScan(relance)
   if not relance and lastRequest and GetTime() - lastRequest < SCAN_COOLDOWN then return end
+  local m = AzerothCommuneMarket and AzerothCommuneMarket[house()]
+  if not relance and m and m.time and time() - m.time < SCAN_COOLDOWN then return end
   lastRequest = GetTime()
   C_AuctionHouse.ReplicateItems()
   print(relance and "Azeroth Commune : pas de réponse, lecture de l'hôtel des ventes redemandée."

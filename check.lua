@@ -1538,6 +1538,22 @@ assert(hvR.items[2772].qty == 5 and hvR.items[2772].auctions == 1 and hvR.items[
 assert(#hvR.hist[2772] == 1 and hvR.hist[2772][1][2] == 100 and hvR.hist[2772][1][3] == 5, "historique relevé")
 local hvLib, lotLib = AzerothCommune:Lire("cours de l'HV")
 assert(hvLib.objet(2772).min == 100 and hvLib.objet(2772).sources.min == "GameData" and lotLib.provenance == "relevé direct", "lu par la lib")
+-- Après un /reload (GetTime sans mémoire), un scan enregistré il y a moins de 15 min suffit : pas de 2e demande, que le
+-- serveur laisserait sans réponse en bloquant les recherches de l'HV (28/11/2026).
+do
+local rep0, after0, demandes = C_AuctionHouse.ReplicateItems, C_Timer.After, 0
+C_AuctionHouse.ReplicateItems, C_Timer.After = function() demandes = demandes + 1 end, function(_, fn) fn() end
+GetTime, print = function() return 50000 end, noop
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+assert(demandes == 0, "scan enregistré il y a moins de 15 min : pas de nouvelle demande")
+hvR.time = os.time() - 16 * 60
+GetTime = function() return 60000 end
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+assert(demandes >= 1, "scan enregistré il y a plus de 15 min : demandé")
+C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
+end
 
 -- Fournisseurs (GameData#6, option B). Un nouveau scan, 15 min plus tard, avec Auctionator et AuctionDB frais : GameData
 -- garde ce que son scan vient de voir (prix, quantité, annonces, paliers : comme avant, ils font foi en relevé direct),
