@@ -40,7 +40,7 @@
 -- Sondes : AC.Sondes() = l'état de chacune (vert, rouge, pas encore vue ; valeur reçue, heure, build) ;
 -- AC.RelancerSondes() refait les relevés sans contexte (aussi à la connexion). Une sonde rouge prévient dans le chat, ne corrige rien.
 -- Sondés aussi : sacs (AC.Conteneurs), recettes (fenêtre ouverte), noms d'objets (Interface.lua), fournisseurs de prix
--- (Fournisseurs.lua), QuestieDB (son contrat, à la lecture de la base des quêtes : QuetesQuestieDB.lua) ; ceux qui demandent
+-- (Fournisseurs.lua), achats de l'HV (Achats.lua), QuestieDB (son contrat, à la lecture de la base des quêtes : QuetesQuestieDB.lua) ; ceux qui demandent
 -- un contexte restent « pas encore vue » tant qu'il ne s'est pas présenté.
 -- Pour les autres fichiers du socle : AC.DeclarerSonde(nom, attente, verifier, relever), AC.Sonder(nom, ...).
 -- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:NePlusSuivre(lecture, fn) ; chaque lecture

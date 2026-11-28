@@ -7,8 +7,8 @@ lib:QuandAchatHV(function(...) recus[#recus + 1] = { ... } end)
 lib:Souscrire("inventaires")
 
 local function courrier()
-    local d = lib:Lire("inventaires")
-    local _, fiche = next(d and d.persos or {})
+    local d = lib:Lire("inventaires", UnitGUID("player"))
+    local fiche = d and d.persos[UnitGUID("player")]
     return fiche and fiche.mail or {}
 end
 local function quantite(id)
@@ -61,7 +61,8 @@ test("marchandise : COMMODITY_PURCHASED après SUCCEEDED ne double pas ; seul, i
     FireEvent("COMMODITY_PURCHASED", ID_MARCHANDISE, 10)
     assertEquals(avant + 10, quantite(ID_MARCHANDISE))
     assertEquals(n + 1, #recus)
-    acheterMarchandise(ID_MARCHANDISE, 3, 600, "COMMODITY_PURCHASED")
+    acheterMarchandise(ID_MARCHANDISE, 3, 600, nil)
+    FireEvent("COMMODITY_PURCHASED", ID_MARCHANDISE, 3)
     FireEvent("COMMODITY_PURCHASE_SUCCEEDED")
     assertEquals(avant + 13, quantite(ID_MARCHANDISE))
     assertEquals(n + 2, #recus)
@@ -88,7 +89,7 @@ test("une relève de la boîte remplace le champ mail entier", function()
     assertTrue(#courrier() > 0)
     local nb, hdr, item, lien = GetInboxNumItems, GetInboxHeaderInfo, GetInboxItem, GetInboxItemLink
     GetInboxNumItems = function() return 1 end
-    GetInboxHeaderInfo = function() return nil, nil, "Quelqu'un", "Salut", 0, 0, 10, true end
+    GetInboxHeaderInfo = function() return "icône", "papeterie", "Quelqu'un", "Salut", 0, 0, 10, true, false, false, false, true, false end
     GetInboxItemLink = function(_, a) if a == 1 then return "|cffffffff|Hitem:2447::::::::|h[Pointe-de-paix]|h|r" end end
     GetInboxItem = function() return "nom", 1, nil, 4 end
     local ok, err = pcall(FireEvent, "MAIL_INBOX_UPDATE")
@@ -98,4 +99,78 @@ test("une relève de la boîte remplace le champ mail entier", function()
     assertEquals(2447, courrier()[1].items[1].id)
     assertEquals(4, courrier()[1].items[1].count)
     assertEquals(0, quantite(ID_MARCHANDISE))
+end)
+
+test("COMMODITY_PURCHASED d'un autre objet ne compte pas l'achat en cours ; sa quantité l'emporte si elle diffère", function()
+    local avant, n = quantite(ID_MARCHANDISE), #recus
+    acheterMarchandise(ID_MARCHANDISE, 10, 2000, nil)
+    FireEvent("COMMODITY_PURCHASED", ID_UNITE, 10)
+    assertEquals(n, #recus)
+    FireEvent("COMMODITY_PURCHASED", ID_MARCHANDISE, 8)
+    assertEquals(avant + 8, quantite(ID_MARCHANDISE))
+    assertEquals(n + 1, #recus)
+end)
+
+test("objet à l'unité : GetAuctionInfoByID ne rend rien, l'annonce est dans les résultats de recherche d'objet", function()
+    local cle = { itemID = ID_UNITE }
+    local nb, res = C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo
+    C_AuctionHouse.GetNumItemSearchResults = function() return 1 end
+    C_AuctionHouse.GetItemSearchResultInfo = function() return { auctionID = 900, buyoutAmount = 12000, quantity = 1 } end
+    local avant, n = quantite(ID_UNITE), #recus
+    local ok, err = pcall(function()
+        FireEvent("ITEM_SEARCH_RESULTS_UPDATED", cle)
+        avecAnnonce(nil, function()
+            C_AuctionHouse.PlaceBid(900, 12000)
+            FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 900)
+        end)
+    end)
+    C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo = nb, res
+    assert(ok, err)
+    assertEquals(avant + 1, quantite(ID_UNITE))
+    assertEquals(n + 1, #recus)
+    assertEquals(12000, recus[#recus][3])
+end)
+
+test("une mise retenue est oubliée quand l'HV se ferme", function()
+    local n = #recus
+    avecAnnonce({ itemKey = { itemID = ID_UNITE }, buyoutAmount = 500 }, function()
+        C_AuctionHouse.PlaceBid(901, 500)
+        FireEvent("AUCTION_HOUSE_CLOSED")
+        FireEvent("AUCTION_HOUSE_PURCHASE_COMPLETED", 901)
+    end)
+    assertEquals(n, #recus)
+end)
+
+test("sonde « achat HV » : rouge avec le nom de l'appel du jeu qui manque, verte une fois revenu", function()
+    local f = C_AuctionHouse.PlaceBid
+    C_AuctionHouse.PlaceBid = nil
+    local ok, err = pcall(function()
+        local s = lib.RelancerSondes()["achat HV"]
+        assertEquals("rouge", s.etat)
+        assertTrue(tostring(s.valeur):find("PlaceBid", 1, true) ~= nil, "nomme PlaceBid : " .. tostring(s.valeur))
+    end)
+    C_AuctionHouse.PlaceBid = f
+    assert(ok, err)
+    assertEquals("vert", lib.RelancerSondes()["achat HV"].etat)
+end)
+
+test("sans souscription à « inventaires » : rien au courrier, le rappel part quand même", function()
+    local souscrit = AzerothCommuneDB.souscriptions.inventaires
+    AzerothCommuneDB.souscriptions.inventaires = nil
+    local avant, n = quantite(ID_MARCHANDISE), #recus
+    local ok, err = pcall(acheterMarchandise, ID_MARCHANDISE, 4, 800, "COMMODITY_PURCHASE_SUCCEEDED")
+    AzerothCommuneDB.souscriptions.inventaires = souscrit
+    assert(ok, err)
+    assertEquals(avant, quantite(ID_MARCHANDISE))
+    assertEquals(n + 1, #recus)
+end)
+
+test("une erreur du rappel est rendue au gestionnaire d'erreurs, pas avalée", function()
+    local vus, gestionnaire = {}, geterrorhandler()
+    seterrorhandler(function(e) vus[#vus + 1] = e end)
+    lib:QuandAchatHV(function() error("rappel cassé", 0) end)
+    local ok, err = pcall(acheterMarchandise, ID_MARCHANDISE, 1, 100, "COMMODITY_PURCHASE_SUCCEEDED")
+    seterrorhandler(gestionnaire)
+    assert(ok, err)
+    assertEquals("rappel cassé", vus[1])
 end)

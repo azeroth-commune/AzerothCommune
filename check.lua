@@ -1022,7 +1022,7 @@ print("Azeroth Commune : le global ne porte que l'API publique OK")
 do
 AzerothCommune = nil
 Auctionator, TSM_API, AuctionDBForeverSaved, C_TradeSkillUI, Settings = nil, nil, nil, nil, nil
-hooksecurefunc = function() error("crochet posé hors Achats.lua (#41, #116)") end
+hooksecurefunc = function() error("crochet posé dans la base : le signal de l'HV passe sans crochet (#41)") end
 local ns = {}
 local noop = function() end
 CreateFrame = function() return { RegisterEvent = noop, SetScript = noop } end
