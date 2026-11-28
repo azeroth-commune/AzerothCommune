@@ -68,7 +68,7 @@ test("marchandise : COMMODITY_PURCHASED après SUCCEEDED ne double pas ; seul, i
 end)
 
 test("objet à l'unité : PlaceBid au prix d'achat immédiat puis PURCHASE_COMPLETED ; une enchère plus basse ne compte pas", function()
-    local info = { itemKey = { itemID = ID_UNITE }, quantity = 1, buyoutAmount = 70000, bidAmount = 1000 }
+    local info = { itemKey = { itemID = ID_UNITE }, buyoutAmount = 70000, bidAmount = 1000 }
     local avant, n = quantite(ID_UNITE), #recus
     avecAnnonce(info, function()
         C_AuctionHouse.PlaceBid(777, 50000) -- sous le prix d'achat : une enchère

@@ -45,12 +45,13 @@ local achete
 local function crocheter(nom, fn)
   if C_AuctionHouse and C_AuctionHouse[nom] then pcall(hooksecurefunc, C_AuctionHouse, nom, function(...) pcall(fn, ...) end) end
 end
-crocheter("StartCommoditiesPurchase", function(id) achete = id end)
+crocheter("StartCommoditiesPurchase", function(id) achete, devis[id] = id, nil end) -- le devis d'un achat précédent ne sert pas
 crocheter("ConfirmCommoditiesPurchase", function(id, qte) enCours = { id = id, qte = qte, total = devis[id] } end)
 crocheter("PlaceBid", function(auctionID, mise)
   local info = C_AuctionHouse.GetAuctionInfoByID(auctionID)
   if info and info.buyoutAmount and info.buyoutAmount > 0 and mise >= info.buyoutAmount then
-    unites[auctionID] = { id = info.itemKey and info.itemKey.itemID, qte = info.quantity, prix = info.buyoutAmount }
+    -- AuctionInfo n'a pas de quantity sur Forever : une annonce d'objet à l'unité = une unité (Négoce, Marchand.lua)
+    unites[auctionID] = { id = info.itemKey and info.itemKey.itemID, qte = info.quantity or 1, prix = info.buyoutAmount }
   end
 end)
 
