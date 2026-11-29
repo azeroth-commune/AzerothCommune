@@ -572,10 +572,17 @@ end
 -- relance automatique au bout de 20 s si l'HV est encore ouvert, puis le dire.
 -- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
 -- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
-local function requestScan(relance)
-  if not relance and lastRequest and GetTime() - lastRequest < SCAN_COOLDOWN then return end
+-- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
+local function scanLeft()
+  local left = lastRequest and SCAN_COOLDOWN - (GetTime() - lastRequest) or 0
   local m = AzerothCommuneMarket and AzerothCommuneMarket[house()]
-  if not relance and m and m.time and time() - m.time < SCAN_COOLDOWN then return end
+  if m and m.time then left = math.max(left, SCAN_COOLDOWN - (time() - m.time)) end
+  return math.max(0, math.ceil(left))
+end
+ns.scanLeft = scanLeft
+
+local function requestScan(relance)
+  if not relance and scanLeft() > 0 then return end
   lastRequest = GetTime()
   C_AuctionHouse.ReplicateItems()
   print(relance and "Azeroth Commune : pas de réponse, lecture de l'hôtel des ventes redemandée."
@@ -587,6 +594,38 @@ local function requestScan(relance)
     print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes. /reload puis rouvre l'HV.")
   end)
 end
+
+-- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
+local scanBtn
+local function majScanBtn()
+  local left = scanLeft()
+  local attend = lastRequest and not (readAt and readAt >= lastRequest) and GetTime() - lastRequest < 30
+  if reading or attend then scanBtn:SetText("Lecture de l'HV…")
+  elseif left > 0 then scanBtn:SetText(("Scan dans %d:%02d"):format(math.floor(left / 60), left % 60))
+  else scanBtn:SetText("Scanner l'HV") end
+  scanBtn:SetEnabled(not (reading or attend) and left == 0)
+end
+local function scanButton()
+  if scanBtn or not AuctionHouseFrame then return end
+  scanBtn = CreateFrame("Button", "AzerothCommuneScanHV", AuctionHouseFrame, "UIPanelButtonTemplate")
+  scanBtn:SetSize(130, 22)
+  scanBtn:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, -2) -- à droite des onglets, place libre
+  scanBtn:SetScript("OnClick", function() safe("auction_request", requestScan) majScanBtn() end)
+  scanBtn:SetScript("OnEnter", function(b)
+    GameTooltip:SetOwner(b, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:SetText("Scan complet de l'hôtel des ventes")
+    GameTooltip:AddLine("Un toutes les 15 min, demandé seul à l'ouverture de l'HV. Les cours d'Azeroth Commune et du Négoce en viennent.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  scanBtn:SetScript("OnLeave", GameTooltip_Hide)
+  local acc = 1
+  scanBtn:SetScript("OnUpdate", function(_, dt) -- ponytail: une mise à jour par seconde, que l'HV soit ouvert suffit
+    acc = acc + dt
+    if acc >= 1 then acc = 0; majScanBtn() end
+  end)
+  majScanBtn()
+end
+ns.scanButton = scanButton
 
 ---------------------------------------------------------------------------------------------------
 -- Ces événements arrivent en rafale : un seul scan, une demi-seconde après le dernier.
@@ -642,6 +681,7 @@ f:SetScript("OnEvent", function(_, event)
     safe("taxi", scanTaxi)
   elseif event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
+    safe("auction_button", scanButton)
     C_Timer.After(1, function() if ahOpen then safe("auction_request", requestScan) end end) -- l'HV prêt avant la demande
     C_Timer.After(2, function() safe("auction_deposit", learnDeposit) end)
   elseif event == "AUCTION_HOUSE_CLOSED" then
