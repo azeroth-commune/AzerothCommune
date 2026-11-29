@@ -468,7 +468,7 @@ end
 -- premiers ne voyaient que la fine couche bon marché d'un marché à deux étages (le charbon : 530 unités à 4-5 pa,
 -- le gros à 13 pa, le 18/11/2026) ; le Négoce lit l'échelle entière.
 local SCAN_COOLDOWN, BATCH, TIERS = 15 * 60, 2000, 60
-local ahOpen, reading, lastRequest, readAt = false, false, nil, nil -- pas 0 : sous Wine, GetTime() part du lancement du jeu
+local ahOpen, reading, lastRequest, readAt, readI, readN = false, false, nil, nil, 0, 0 -- pas 0 : sous Wine, GetTime() part du lancement du jeu
 
 local function house() return lib.MaisonHV() end
 -- ponytail: un HV par royaume et faction ; les HV neutres (gobelins) se mélangent à celui de la faction.
@@ -509,12 +509,14 @@ local function historiqueFourni() return not lib:ChampsARelever("cours de l'HV")
 local function readReplicate()
   local n = C_AuctionHouse.GetNumReplicateItems()
   local rows, i = {}, 0
+  readI, readN = 0, n
   local function step()
     for idx = i, math.min(i + BATCH, n) - 1 do
       local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(idx)
       rows[#rows + 1] = { id = itemID, count = count, buyout = buyout }
     end
     i = i + BATCH
+    readI, readN = math.min(i, n), n -- pour le bouton du scan
     if i < n then return C_Timer.After(0, step) end -- 2000 entrées par frame : pas de gel
     local items = aggregate(rows)
     local h = house()
@@ -596,32 +598,44 @@ local function requestScan(relance)
 end
 
 -- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
+-- Bouton du scan sur l'HV, comme celui d'AuctionDB, son état dessus : 1/2 la demande (secondes d'attente du serveur),
+-- 2/2 la lecture (en %), puis Recharger pour écrire le scan sur le disque (le décompte des 15 min à côté), Scanner l'HV
+-- quand un nouveau scan est permis.
 local scanBtn
 local function majScanBtn()
   local left = scanLeft()
   local attend = lastRequest and not (readAt and readAt >= lastRequest) and GetTime() - lastRequest < 30
-  if reading or attend then scanBtn:SetText("Lecture de l'HV…")
-  elseif left > 0 then scanBtn:SetText(("Scan dans %d:%02d"):format(math.floor(left / 60), left % 60))
-  else scanBtn:SetText("Scanner l'HV") end
-  scanBtn:SetEnabled(not (reading or attend) and left == 0)
+  local decompte = ("%d:%02d"):format(math.floor(left / 60), left % 60)
+  local action
+  if reading then scanBtn:SetText(("2/2 Lecture %d %%"):format(readN > 0 and math.floor(readI * 100 / readN) or 0))
+  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - lastRequest))
+  elseif left == 0 then scanBtn:SetText("Scanner l'HV"); action = "scan"
+  elseif readAt then scanBtn:SetText("Recharger · " .. decompte); action = "reload" -- lu, pas encore écrit
+  else scanBtn:SetText("Scan dans " .. decompte) end
+  scanBtn.action = action
+  scanBtn:SetEnabled(action ~= nil)
 end
 local function scanButton()
   if scanBtn or not AuctionHouseFrame then return end
   scanBtn = CreateFrame("Button", "AzerothCommuneScanHV", AuctionHouseFrame, "UIPanelButtonTemplate")
-  scanBtn:SetSize(130, 22)
+  scanBtn:SetSize(160, 22)
   scanBtn:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, -2) -- à droite des onglets, place libre
-  scanBtn:SetScript("OnClick", function() safe("auction_request", requestScan) majScanBtn() end)
+  scanBtn:SetScript("OnClick", function(b)
+    if b.action == "reload" then return ReloadUI() end
+    safe("auction_request", requestScan) majScanBtn()
+  end)
   scanBtn:SetScript("OnEnter", function(b)
     GameTooltip:SetOwner(b, "ANCHOR_BOTTOMLEFT")
     GameTooltip:SetText("Scan complet de l'hôtel des ventes")
     GameTooltip:AddLine("Un toutes les 15 min, demandé seul à l'ouverture de l'HV. Les cours d'Azeroth Commune et du Négoce en viennent.", 1, 1, 1, true)
+    if b.action == "reload" then GameTooltip:AddLine("Scan lu : recharger l'interface l'écrit sur le disque (le chrono est celui du prochain scan).", 0.4, 1, 0.4, true) end
     GameTooltip:Show()
   end)
   scanBtn:SetScript("OnLeave", GameTooltip_Hide)
   local acc = 1
-  scanBtn:SetScript("OnUpdate", function(_, dt) -- ponytail: une mise à jour par seconde, que l'HV soit ouvert suffit
+  scanBtn:SetScript("OnUpdate", function(_, dt) -- chaque seconde, chaque image pendant la lecture
     acc = acc + dt
-    if acc >= 1 then acc = 0; majScanBtn() end
+    if reading or acc >= 1 then acc = 0; majScanBtn() end
   end)
   majScanBtn()
 end

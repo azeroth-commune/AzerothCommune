@@ -17,6 +17,15 @@ test("à l'ouverture de l'HV, le bouton du scan est sur la fenêtre et dit son �
     b:GetScript("OnUpdate")(b, 1)
     assertEquals("Scanner l'HV", b:GetText())
     assertEquals(true, b:IsEnabled())
+    -- le scan arrive et se lit : Recharger (pour l'écrire), le décompte du prochain à côté
+    local nb = C_AuctionHouse.GetNumReplicateItems
+    C_AuctionHouse.GetNumReplicateItems = function() return 0 end -- lu d'un trait
+    FireEvent("REPLICATE_ITEM_LIST_UPDATE")
+    C_AuctionHouse.GetNumReplicateItems = nb
+    b:GetScript("OnUpdate")(b, 1)
+    assertEquals("Recharger · 15:00", b:GetText())
+    assertEquals(true, b:IsEnabled())
+    assertEquals("reload", b.action)
     AzerothCommuneMarket[lib.MaisonHV()] = m
     FireEvent("AUCTION_HOUSE_CLOSED")
 end)
