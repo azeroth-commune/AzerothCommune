@@ -1547,11 +1547,18 @@ GetTime, print = function() return 50000 end, noop
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 assert(demandes == 0, "scan enregistré il y a moins de 15 min : pas de nouvelle demande")
-hvR.time = os.time() - 16 * 60
+hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60 -- scan et demande d'il y a 16 min
 GetTime = function() return 60000 end
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 assert(demandes >= 1, "scan enregistré il y a plus de 15 min : demandé")
+-- La demande est restée sans réponse, puis /reload (GetTime repart) : pas de nouvelle demande avant 15 min (29/11/2026).
+local avant = demandes
+GetTime = function() return 5 end
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+assert(demandes == avant, "demande sans réponse avant le reload : pas de 2e demande")
+AzerothCommuneDB.scanDemande = os.time() - 16 * 60
 C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
 end
 
