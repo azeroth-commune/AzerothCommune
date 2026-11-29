@@ -57,6 +57,9 @@ local function compter(l)
   local objets = {}
   for i, it in ipairs(l.items) do objets[i] = { id = it.id, count = it.count } end
   lib.Sonder("lettre envoyée", l.nom, objets)
+  for _, o in ipairs(objets) do -- comme l'achat : une lettre mal formée n'est ni écrite ni annoncée
+    if type(o.id) ~= "number" or type(o.count) ~= "number" then return end
+  end
   local guid = destinataire(l.nom)
   if guid and ns.souscrit("inventaires") then
     local c = AzerothCommuneDB.chars[guid]
@@ -74,7 +77,12 @@ end
 -- MAIL_SEND_INFO_UPDATE.
 local enCours -- { nom, sujet, money, cod, items } : lettre partie, pas encore confirmée
 local function retenir(nom, sujet)
-  if type(nom) ~= "string" then nom = SendMailNameEditBox and SendMailNameEditBox:GetText() end -- C_SecureTransfer.SendMail : sans arguments
+  if type(nom) ~= "string" then -- C_SecureTransfer.SendMail : sans arguments
+    if enCours then return end -- la lettre retenue par SendMail reste, avec son nom et son sujet
+    nom = SendMailNameEditBox and SendMailNameEditBox:GetText()
+  else
+    enCours = nil -- un nouvel envoi : une lettre restée sans réponse du jeu ne sera pas comptée à sa place
+  end
   if type(nom) ~= "string" or nom == "" then return end -- rien de lisible : la lettre retenue par l'autre crochet reste
   local items = {}
   for i = 1, ATTACHMENTS_MAX_SEND or 12 do
