@@ -37,6 +37,7 @@ function lib:QuandAchatHV(fn)
 end
 
 local function signaler(err) if geterrorhandler then geterrorhandler()(err) end end -- une erreur ne disparaît pas (comme le reste du socle)
+ns.signaler = signaler -- aussi pour Lettres.lua
 
 -- Le courrier et les rappels ; une erreur ici est rendue au gestionnaire du jeu, la sonde est déjà passée.
 local function compter(id, qte, prix)
