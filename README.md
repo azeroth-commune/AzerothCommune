@@ -55,6 +55,7 @@ les réglages fusionnés et le bouton de minicarte commun. Issu de la fusion de 
 | `Capture.lua` | capture d'une fenêtre, export d'une table en grilles de couleurs |
 | `Regroupement.lua` | bouton de minicarte commun, entrée des options (la page du socle et une sous-page par add-on), exports |
 | `Combat.lua` | l'état de combat : `Suivre`, `NePlusSuivre`, `PVDuFamilier`, les lectures (portée de la cible, familier, PV du familier, Tir auto, mana, coût des formes, pas assez de mana, munitions, aspect, déplacement) et leurs sondes |
+| `Achats.lua`, `Lettres.lua` | l'achat immédiat de l'HV et la lettre envoyée à l'un de tes personnages, comptés au courrier relevé dès la confirmation du jeu ; `QuandAchatHV`, `QuandLettreEnvoyee` |
 | `Fournisseurs.lua` | cours de l'HV par le scan du socle et les autres add-ons (Auctionator, TSM, AuctionDB) |
 | `Base.lua`, `Commerce.lua`, `Souscriptions.lua` | la base (l'ex-GameData) : relevés des persos, des objets, du commerce, souscriptions, lots ; `/ac` |
 | `VendorData.lua` | généré par `tools/build_vendor_data.py` de l'atelier (qui vend quoi : Fabrikao pour les patrons des recettes, QuestieDB pour le reste ; stock limité : cMaNGOS ; tous GPL-3.0 ; prix, lots, reventes et piles : client Forever) : commité (le socle est sous GPL-3.0) |
@@ -140,6 +141,10 @@ local l = hv and hv.objet(2772)                     -- ton HV : { min, qty, auct
 --         scan = { time, scanned } } : scan = le dernier scan du socle pour ton HV (time() et date lisible), absent sans
 -- lui ; on ne lit pas hv.hv soi-même (forme interne de la base)
 AC:QuandReleve("cours de l'HV", function(typeDeDonnees) end) -- après chaque nouveau relevé de ce type ; nil, « type inconnu »
+AC:QuandAchatHV(function(id, quantite, prix, guid) end) -- chaque achat immédiat confirmé à l'HV (prix total en cuivre)
+AC:QuandLettreEnvoyee(function(guid, nom, objets) end) -- chaque lettre dont le jeu confirme l'envoi : guid du destinataire
+                                                   -- (nil s'il n'est pas l'un de tes personnages relevés), nom saisi,
+                                                   -- objets = { { id = , count = }, … } ; son courrier relevé s'en complète
 -- signalés : cours de l'HV (scan du socle) ; métiers et compétences (relus sur un gain de compétence, hors combat). Les
 -- autres relevés ne signalent pas encore. Un rappel qui plante ne prive pas les autres (erreur au jeu).
 local cout, source, partiel = AC:PrixAchat(itemID, qty)  -- le moins cher entre marchands et HV, palier par palier

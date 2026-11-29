@@ -37,7 +37,7 @@ local interdits = appelsInterdits("AzerothCommune", { "LibStub", "GameDataAPI", 
   "costCommand", "openCraftWindow", "SLASH_GAMEDATA", "GameDataDB", "GameDataItems", "GameDataMarket",
   "Handshake", "Negoce", "BeAGoodPal", "GameContext", "Compagnie" })
 assert(#interdits == 0, "dans le socle : " .. table.concat(interdits, ", "))
-assert(#fichiersCharges("AzerothCommune") == 17, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116)")
+assert(#fichiersCharges("AzerothCommune") == 18, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119)")
 local nos = {}
 for _, dossier in ipairs(arg or {}) do
   for _, x in ipairs(appelsInterdits(dossier, { 'LibStub("LibCommune-1.0"', "GameDataAPI" })) do nos[#nos + 1] = x end
@@ -2037,4 +2037,112 @@ do (function()
   LibQuestieDB, C_AddOns = nil, nil
   print("Azeroth Commune : base des quêtes en direct depuis QuestieDB OK")
 end)() end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Lettres envoyées (#119) : SendMail crocheté retient le destinataire et les pièces jointes ; MAIL_SEND_SUCCESS ajoute la
+-- lettre au courrier relevé de celui de mes personnages qu'elle désigne et appelle QuandLettreEnvoyee ; MAIL_FAILED l'oublie.
+do
+  AzerothCommune = nil
+  local MOI, ALT, AILLEURS = "Player-6942-0000BE1E", "Player-6942-00000A17", "Player-7000-00000A18"
+  UnitGUID = function(u) if u == "player" then return MOI end end
+  UnitName = function() return "Belegard", "Marteaudefer" end
+  GetBuildInfo = function() return "1.16.1", "64000", "Nov 1 2026", 11601 end
+  date = os.date
+  local cadre
+  CreateFrame = function()
+    local f = { RegisterEvent = function() end }
+    f.SetScript = function(self, _, fn) self.onEvent = fn end
+    cadre = f
+    return f
+  end
+  hooksecurefunc = function(t, nom, fn)
+    local avant = t[nom]
+    t[nom] = function(...) avant(...); fn(...) end
+  end
+  local erreurs, souscrit = {}, true
+  geterrorhandler = function() return function(e) erreurs[#erreurs + 1] = e end end
+  local ns = { signaler = function(e) erreurs[#erreurs + 1] = e end, souscrit = function(t) return souscrit and t == "inventaires" end }
+  local function charger(f) assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", ns) end
+  charger("AzerothCommune")
+  local lib = AzerothCommune
+  AzerothCommuneDB = { chars = {
+    [MOI] = { nom = "Belegard Marteaudefer" },
+    [ALT] = { nom = "Durgan Bourselourde", mail = { { sender = "Quelqu'un", items = {} } } },
+    [AILLEURS] = { nom = "Homonyme Lointain" },
+  } }
+  local jointes = {} -- { { nom, id, quantité }, … } : les pièces jointes de la lettre en cours d'écriture
+  ATTACHMENTS_MAX_SEND = 12
+  SendMail = function() end
+  GetSendMailItem = function(i) local j = jointes[i]; if j then return j[1], j[2], "texture", j[3], 1 end end
+  GetSendMailItemLink = function(i) local j = jointes[i]; if j then return "|cffffffff|Hitem:" .. j[2] .. "::::::::|h[" .. j[1] .. "]|h|r" end end
+  GetSendMailMoney, GetSendMailCOD, C_SecureTransfer, SendMailNameEditBox = nil, nil, nil, nil
+  charger("Lettres")
+  assert(lib.Sondes()["lettre envoyée"].etat == "vert", "crochets posés : " .. tostring(lib.Sondes()["lettre envoyée"].valeur))
+  local recus = {}
+  assert(lib:QuandLettreEnvoyee(function(...) recus[#recus + 1] = { ... } end))
+  local function envoyer(nom, issue)
+    SendMail(nom, "Pour le projet", "")
+    cadre.onEvent(cadre, issue or "MAIL_SEND_SUCCESS")
+  end
+  local alt = AzerothCommuneDB.chars[ALT]
+
+  jointes = { { "Barre de fer", 3575, 20 }, nil, { "Étoffe de laine", 2592, 7 } } -- un emplacement vide entre deux
+  envoyer("durgan")
+  assert(#alt.mail == 2, "la lettre est au courrier relevé du destinataire")
+  local l = alt.mail[2]
+  assert(l.sender == "Belegard Marteaudefer" and l.subject == "Pour le projet" and l.money == 0 and l.cod == 0, "forme d'une lettre relevée")
+  assert(#l.items == 2 and l.items[1].id == 3575 and l.items[1].count == 20 and l.items[1].link:find("item:3575", 1, true)
+    and l.items[2].id == 2592 and l.items[2].count == 7, "pièces jointes : id, lien, quantité")
+  local r = recus[1]
+  assert(#recus == 1 and r[1] == ALT and r[2] == "durgan" and #r[3] == 2 and r[3][1].id == 3575 and r[3][1].count == 20
+    and r[3][1].link == nil, "rappel : GUID, nom saisi, objets { id, count }")
+  assert(lib.Sondes()["lettre envoyée"].etat == "vert", "sonde verte après une lettre comptée")
+  cadre.onEvent(cadre, "MAIL_SEND_SUCCESS")
+  assert(#alt.mail == 2 and #recus == 1, "une confirmation sans envoi ne compte rien")
+
+  for _, nom in ipairs({ "Durgan Bourselourde", "DURGAN-Forgefer", " Durgan " }) do
+    local n = #alt.mail
+    envoyer(nom)
+    assert(#alt.mail == n + 1, "désigne mon personnage : « " .. nom .. " »")
+  end
+  local n = #alt.mail
+  envoyer("Durgan Autrenom")
+  envoyer("Inconnu")
+  envoyer("Homonyme") -- relevé, mais d'un autre royaume
+  assert(#alt.mail == n and AzerothCommuneDB.chars[AILLEURS].mail == nil, "un inconnu ou un autre royaume : rien au courrier")
+  assert(#recus == 7 and recus[7][1] == nil and recus[7][2] == "Homonyme", "le rappel part, sans GUID")
+  envoyer("Durgan", "MAIL_FAILED")
+  cadre.onEvent(cadre, "MAIL_SEND_SUCCESS") -- un succès égaré après l'échec ne compte pas non plus
+  assert(#alt.mail == n and #recus == 7, "envoi échoué : rien")
+
+  souscrit = false
+  envoyer("Durgan")
+  souscrit = true
+  assert(#alt.mail == n and #recus == 8 and recus[8][1] == ALT, "sans « inventaires » : rien au courrier, le rappel part")
+
+  jointes = { { "Sans quantité", 2589, "beaucoup" } }
+  envoyer("Durgan")
+  assert(lib.Sondes()["lettre envoyée"].etat == "rouge", "une quantité qui n'est pas un nombre : sonde rouge")
+  jointes = {}
+  envoyer("Durgan")
+  assert(lib.Sondes()["lettre envoyée"].etat == "vert" and #alt.mail[#alt.mail].items == 0, "lettre sans pièce jointe : comptée, vide")
+
+  lib:QuandLettreEnvoyee(function() error("rappel cassé", 0) end)
+  envoyer("Durgan")
+  assert(erreurs[1] == "rappel cassé" and #erreurs == 1, "l'erreur d'un rappel est rendue au gestionnaire")
+  local lien = GetSendMailItemLink
+  GetSendMailItemLink = function() error("le jeu a changé", 0) end
+  n = #recus
+  assert(pcall(envoyer, "Durgan"), "un plantage dans le crochet est avalé côté jeu")
+  GetSendMailItemLink = lien
+  assert(erreurs[2] == "le jeu a changé" and #recus == n, "… rendu au gestionnaire, et rien n'est compté")
+
+  local avant = GetSendMailItem
+  GetSendMailItem = nil
+  local s = lib.RelancerSondes()["lettre envoyée"]
+  assert(s.etat == "rouge" and tostring(s.valeur):find("GetSendMailItem", 1, true), "sonde rouge, nomme l'appel qui manque")
+  GetSendMailItem = avant
+  assert(lib.RelancerSondes()["lettre envoyée"].etat == "vert", "verte une fois l'appel revenu")
+  print("Azeroth Commune : lettres envoyées OK")
 end
