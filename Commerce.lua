@@ -571,11 +571,15 @@ local function learnDeposit()
 end
 
 -- La première demande après la connexion reste parfois sans réponse (26 et 27/11/2026), une deuxième passe : une
--- relance automatique au bout de 20 s si l'HV est encore ouvert, puis le dire.
+-- relance automatique au bout de 20 s si l'HV est encore ouvert. La réponse peut tarder bien plus (2 min 20 le 30/11/2026,
+-- le mode marchand du Négoce cherchait en même temps) : on l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
+-- recharger (un /reload perd la réponse en route, et la demande gardée bloque la suivante 15 min).
 -- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
 -- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
 -- La dernière demande aussi est gardée à l'heure du serveur (AzerothCommuneDB.scanDemande) : une demande restée sans
 -- réponse, puis un /reload ou une reconnexion, et la suivante partait trop tôt, sans réponse non plus (29/11/2026).
+local ATTENTE = 3 * 60
+local attenteDepuis -- GetTime() de la première demande de l'attente en cours (la relance ne la repousse pas)
 -- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
 local function scanLeft()
   local left = lastRequest and SCAN_COOLDOWN - (GetTime() - lastRequest) or 0
@@ -587,18 +591,36 @@ local function scanLeft()
 end
 ns.scanLeft = scanLeft
 
+-- Une demande attend sa réponse : faite il y a moins de 3 min, pas lue depuis (la lecture en cours compte comme lue).
+local function enAttente()
+  return attenteDepuis and not reading and not (readAt and readAt >= attenteDepuis) and GetTime() - attenteDepuis < ATTENTE
+end
+
 local function requestScan(relance)
   if not relance and scanLeft() > 0 then return end
   lastRequest, AzerothCommuneDB.scanDemande = GetTime(), time()
   C_AuctionHouse.ReplicateItems()
-  print(relance and "Azeroth Commune : pas de réponse, lecture de l'hôtel des ventes redemandée."
-    or "Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (une demi-minute au plus).")
-  local demande = lastRequest
+  if relance then
+    return print("Azeroth Commune : pas encore de réponse, lecture de l'hôtel des ventes redemandée ; garde l'HV ouvert.")
+  end
+  print("Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (jusqu'à 3 min).")
+  attenteDepuis = lastRequest
+  local depuis = attenteDepuis
   C_Timer.After(20, function()
-    if reading or (readAt and readAt >= demande) then return end
-    if not relance and ahOpen then return requestScan(true) end
-    print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes. /reload puis rouvre l'HV.")
+    if attenteDepuis == depuis and enAttente() and ahOpen then requestScan(true) end
   end)
+  C_Timer.After(ATTENTE, function()
+    if attenteDepuis ~= depuis or reading or (readAt and readAt >= depuis) then return end
+    print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min.")
+  end)
+end
+
+-- Public : un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la
+-- seconde qui suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV
+-- fermé, ou au-delà de 3 min sans réponse. Le mode marchand du Négoce retient ses recherches tant que c'est vrai.
+function lib:ScanHVEnAttente()
+  if not ahOpen then return false end
+  return reading or enAttente() or scanLeft() == 0
 end
 
 -- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
@@ -608,11 +630,11 @@ end
 local scanBtn
 local function majScanBtn()
   local left = scanLeft()
-  local attend = lastRequest and not (readAt and readAt >= lastRequest) and GetTime() - lastRequest < 30
+  local attend = enAttente() -- toute l'attente, jusqu'à 3 min
   local decompte = ("%d:%02d"):format(math.floor(left / 60), left % 60)
   local action
   if reading then scanBtn:SetText(("2/2 Lecture %d %%"):format(readN > 0 and math.floor(readI * 100 / readN) or 0))
-  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - lastRequest))
+  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - attenteDepuis))
   elseif left == 0 then scanBtn:SetText("Scanner l'HV"); action = "scan"
   elseif readAt then scanBtn:SetText("Recharger · " .. decompte); action = "reload" -- lu, pas encore écrit
   else scanBtn:SetText("Scan dans " .. decompte) end

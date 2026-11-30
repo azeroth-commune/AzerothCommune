@@ -141,6 +141,8 @@ local l = hv and hv.objet(2772)                     -- ton HV : { min, qty, auct
 --         scan = { time, scanned } } : scan = le dernier scan du socle pour ton HV (time() et date lisible), absent sans
 -- lui ; on ne lit pas hv.hv soi-même (forme interne de la base)
 AC:QuandReleve("cours de l'HV", function(typeDeDonnees) end) -- après chaque nouveau relevé de ce type ; nil, « type inconnu »
+AC:ScanHVEnAttente()              -- vrai HV ouvert quand le scan complet du socle est dû, demandé (réponse attendue
+                                   -- jusqu'à 3 min) ou en lecture ; faux une fois lu, HV fermé, ou au-delà de 3 min
 AC:QuandAchatHV(function(id, quantite, prix, guid) end) -- chaque achat immédiat confirmé à l'HV (prix total en cuivre)
 AC:QuandLettreEnvoyee(function(guid, nom, objets) end) -- chaque lettre dont le jeu confirme l'envoi : guid du destinataire
                                                    -- (nil s'il n'est pas l'un de tes personnages relevés), nom saisi,

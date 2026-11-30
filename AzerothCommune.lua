@@ -18,6 +18,8 @@
 -- Un type qui a des fournisseurs (cours de l'HV : Auctionator, TSM, AuctionDB) passe aussi par eux (Fournisseurs.lua).
 --   AC:QuandReleve(type, fn)     : fn(type) après chaque nouveau relevé de ce type (scan de l'HV terminé ; métiers relus sur un
 --                                  gain de compétence).
+--   AC:ScanHVEnAttente()         : vrai HV ouvert quand le scan complet du socle est dû, attend sa réponse (jusqu'à 3 min) ou
+--                                  se lit ; faux une fois lu, HV fermé, ou au-delà de 3 min (Commerce.lua, #122).
 --   AC:QuandAchatHV(fn)          : fn(id, quantité, prix total en cuivre, GUID du perso) à chaque achat immédiat confirmé à l'HV, quel
 --                                  que soit le chemin ; le courrier relevé s'en complète aussi (Achats.lua, #116).
 --   AC:QuandLettreEnvoyee(fn)    : fn(GUID du destinataire ou nil s'il n'est pas l'un de mes personnages relevés, nom saisi,
