@@ -1008,7 +1008,7 @@ function verifierGlobalDocumente(lib)
     Lire LireParFournisseurs MaisonHV NomObjet PagesExport Personnage PrixAchat PrixMarchands QuandReleve RangerRecettes
     Regrouper RelancerSondes ReleverRecettes ReleverRecettesSansFenetre RetenirObjet Royaume Signaler Sonder Sondes
     Souscrire Tableau TrierLignes TrouverObjet fournisseurs provenances regroupes types captureDansLesFenetres
-    MaitresDuMetier Ecarts RechercheObjets RecevoirObjet Suivre NePlusSuivre PVDuFamilier Arbre PlacerArbre]]):gmatch("%S+") do
+    MaitresDuMetier Ecarts RechercheObjets RecevoirObjet Suivre NePlusSuivre PVDuFamilier Arbre PlacerArbre ScanHVEnAttente]]):gmatch("%S+") do
     documentes[nom] = true
   end
   for k in pairs(lib) do assert(documentes[k], "sur le global, ni public ni documenté : " .. tostring(k)) end
@@ -1559,6 +1559,58 @@ commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 assert(demandes == avant, "demande sans réponse avant le reload : pas de 2e demande")
 AzerothCommuneDB.scanDemande = os.time() - 16 * 60
+C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
+end
+-- #122 : AzerothCommune:ScanHVEnAttente() dit si un scan est dû ou attend sa réponse ; la réponse est attendue jusqu'à
+-- 3 min (relance à 20 s), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
+do
+local rep0, after0, dits, minuteurs, demandes, scanned0 = C_AuctionHouse.ReplicateItems, C_Timer.After, {}, {}, 0, scanned
+local horloge = 70000
+GetTime = function() return horloge end
+print = function(m) dits[#dits + 1] = m end
+C_Timer.After = function(d, fn) minuteurs[#minuteurs + 1] = { d, fn } end
+C_AuctionHouse.ReplicateItems = function() demandes = demandes + 1 end
+local function ecouler(d) -- lance les minuteurs posés pour ce délai
+  for i = #minuteurs, 1, -1 do local m = minuteurs[i]; if m[1] == d then table.remove(minuteurs, i); m[2]() end end
+end
+hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60
+assert(AzerothCommune:ScanHVEnAttente() == false, "HV fermé : pas de scan en attente")
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+assert(demandes == 0 and AzerothCommune:ScanHVEnAttente() == true, "HV ouvert, scan dû (demande dans la seconde) : vrai")
+ecouler(1)
+assert(demandes == 1 and AzerothCommune:ScanHVEnAttente() == true, "demande partie, réponse attendue : vrai")
+horloge = 70005
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+assert(AzerothCommune:ScanHVEnAttente() == false, "HV fermé pendant l'attente : faux")
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+ecouler(1)
+assert(demandes == 1 and AzerothCommune:ScanHVEnAttente() == true, "HV rouvert pendant l'attente : vrai, pas de 2e demande")
+horloge = 70020
+ecouler(20)
+assert(demandes == 2 and dits[#dits]:find("redemandée ; garde l'HV ouvert", 1, true), "relance à 20 s, l'HV à garder ouvert")
+horloge = 70179
+assert(AzerothCommune:ScanHVEnAttente() == true, "2 min 59 sans réponse : toujours en attente")
+horloge = 70180
+ecouler(180)
+assert(dits[#dits]:find("pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min", 1, true), "3 min sans réponse : dit")
+assert(AzerothCommune:ScanHVEnAttente() == false, "au-delà de 3 min : faux")
+for _, m in ipairs(dits) do assert(not m:find("/reload", 1, true), "aucun message ne conseille /reload : " .. m) end
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+-- La réponse arrive : faux dès la lecture, ni relance ni message d'absence de réponse.
+horloge = 72000
+hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60
+minuteurs, dits = {}, {}
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+ecouler(1)
+assert(demandes == 3 and AzerothCommune:ScanHVEnAttente() == true, "nouvelle demande en attente")
+horloge = 72010
+commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
+assert(AzerothCommune:ScanHVEnAttente() == false, "HV lu : plus en attente")
+horloge = 72180
+ecouler(20) ecouler(180)
+assert(demandes == 3 and not dits[#dits]:find("pas de réponse", 1, true), "lu : ni relance ni message d'absence")
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+AzerothCommuneDB.scanDemande, scanned = os.time() - 16 * 60, scanned0
 C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
 end
 
