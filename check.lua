@@ -1127,6 +1127,7 @@ local frames = {}
 CreateFrame = function() local fr = { RegisterEvent = noop }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames[#frames + 1] = fr; return fr end
 charger("Commerce")
 local commerce = frames[#frames]
+guetHV = frames[#frames - 1] -- global (200 locales) : le cadre qui guette les données du scan pendant l'attente
 -- Rien n'est relevé sans souscription (Souscriptions.lua, testé plus bas) : ici, souscription à tous les types.
 time = os.time
 charger("QuetesQuestieDB")
@@ -1632,6 +1633,27 @@ commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 ecouler(1) ecouler(2) -- la demande, puis le dépôt
 assert(#minuteurs == 0, "déjà en attente : rien de reposé")
+commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
+-- Les données arrivent dans le client sans REPLICATE_ITEM_LIST_UPDATE : lues dès que leur nombre est nouveau et stable 1 s
+-- (comme Forever_Favor). L'ancien nombre resté dans le client (1 ici) ne déclenche rien.
+horloge = 90000
+AzerothCommuneMarket[MAISON].time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60
+minuteurs = {}
+commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
+ecouler(1)
+assert(demandes == 3 and guetHV.fn, "demande partie : le guet tourne")
+local nb0, s0 = C_AuctionHouse.GetNumReplicateItems, scanned
+horloge = 90001; guetHV.fn(guetHV, 0.5)
+assert(scanned == s0 and AzerothCommune:ScanHVEnAttente(), "ancien scan dans le client : pas lu")
+C_AuctionHouse.GetNumReplicateItems = function() return 3 end
+horloge = 90002; guetHV.fn(guetHV, 0.5)
+horloge = 90002.5; guetHV.fn(guetHV, 0.5)
+assert(scanned == s0, "nombre nouveau, pas encore stable : on attend")
+horloge = 90003; guetHV.fn(guetHV, 0.5)
+assert(scanned == s0 + 1 and not AzerothCommune:ScanHVEnAttente() and not guetHV.fn, "stable 1 s : lu, sans l'événement, guet arrêté")
+commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
+assert(scanned == s0 + 1, "l'événement qui suit ne relit pas")
+C_AuctionHouse.GetNumReplicateItems = nb0
 commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 AzerothCommuneDB.scanDemande, scanned = os.time() - 16 * 60, scanned0
 C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint

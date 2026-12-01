@@ -606,9 +606,36 @@ local function pousser()
   C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
 end
 
+local function lancerLecture()
+  if reading or (readAt and GetTime() - readAt < SCAN_COOLDOWN) then return end -- une lecture par scan
+  reading = true
+  safe("auction_read", readReplicate)
+end
+
+-- Les données du scan peuvent être dans le client avant REPLICATE_ITEM_LIST_UPDATE (Forever_Favor ne guette que
+-- GetNumReplicateItems, et lit après 2 s sans changement) : pendant l'attente, on regarde le nombre d'entrées toutes les
+-- 0,5 s ; un nombre nouveau (pas celui d'un scan précédent resté dans le client) et stable 1 s, on lit.
+-- ponytail: un scan neuf de même taille exacte que l'ancien n'est vu que par l'événement.
+local guet = CreateFrame("Frame")
+local function guetter(depuis)
+  if not C_AuctionHouse.GetNumReplicateItems then return end -- le simulateur ne l'a pas
+  local n0, vu, stableDepuis, acc = C_AuctionHouse.GetNumReplicateItems() or 0, nil, nil, 0
+  guet:SetScript("OnUpdate", function(self, dt)
+    acc = acc + dt
+    if acc < 0.5 then return end
+    acc = 0
+    if attenteDepuis ~= depuis or not enAttente() then return self:SetScript("OnUpdate", nil) end
+    local n = ahOpen and C_AuctionHouse.GetNumReplicateItems() or 0
+    if n <= 0 or n == n0 then return end
+    if n ~= vu then vu, stableDepuis = n, GetTime()
+    elseif GetTime() - stableDepuis >= 1 then self:SetScript("OnUpdate", nil); lancerLecture() end
+  end)
+end
+
 -- Attend la réponse de la demande faite à GetTime() = depuis : une poussée toutes les 10 s jusqu'à 3 min, puis le dire.
 local function attendre(depuis)
   attenteDepuis = depuis
+  guetter(depuis)
   local reste = ATTENTE - (GetTime() - depuis)
   for s = 5, reste - 1, PAS do
     C_Timer.After(s, function()
@@ -747,11 +774,8 @@ f:SetScript("OnEvent", function(_, event)
     C_Timer.After(2, function() safe("auction_deposit", learnDeposit) end)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     ahOpen = false
-  elseif event == "REPLICATE_ITEM_LIST_UPDATE" and ahOpen and not reading then
-    -- une lecture par scan : les milliers d'événements suivants (infos d'objets qui chargent) sont ignorés
-    if readAt and GetTime() - readAt < SCAN_COOLDOWN then return end
-    reading = true
-    safe("auction_read", readReplicate)
+  elseif event == "REPLICATE_ITEM_LIST_UPDATE" and ahOpen then
+    lancerLecture() -- les milliers d'événements suivants (infos d'objets qui chargent) sont ignorés
   end
 end)
 
