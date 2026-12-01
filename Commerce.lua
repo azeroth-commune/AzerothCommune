@@ -572,14 +572,16 @@ end
 
 -- Sur Forever, la réponse de ReplicateItems ne descend qu'après une AUTRE requête de l'HV (30/11/2026 : demande à 23:52:57,
 -- recherche cliquée à 23:53:20, réponse aussitôt). On ne redemande donc jamais le scan (une 2e demande en moins de 15 min
--- est ignorée et bloque) : on pousse la réponse par une recherche anodine (tissu de lin) à 5, 20 et 60 s. La réponse peut tarder bien plus (2 min 20 le 30/11/2026,
--- le mode marchand du Négoce cherchait en même temps) : on l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
+-- est ignorée et bloque) : on pousse la réponse par une recherche anodine (tissu de lin) toutes les 10 s pendant toute
+-- l'attente. La réponse n'est prête côté serveur qu'au bout d'un temps variable (27 s le 01/12/2026, 2 min 20 le 30/11/2026) :
+-- avec trois poussées à 5, 20 et 60 s, une réponse prête plus tard ne descendait jamais (01/12/2026, Auctionator retiré,
+-- plus rien d'autre n'interrogeait l'HV). On l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
 -- recharger (un /reload perd la réponse en route, et la demande gardée bloque la suivante 15 min).
 -- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
 -- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
 -- La dernière demande aussi est gardée à l'heure du serveur (AzerothCommuneDB.scanDemande) : une demande restée sans
 -- réponse, puis un /reload ou une reconnexion, et la suivante partait trop tôt, sans réponse non plus (29/11/2026).
-local ATTENTE = 3 * 60
+local ATTENTE, PAS = 3 * 60, 10
 local attenteDepuis -- GetTime() de la demande en attente
 -- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
 local function scanLeft()
@@ -599,25 +601,39 @@ end
 
 -- Une recherche anodine, pour faire descendre la réponse du scan en attente (voir plus haut).
 local function pousser()
+  local pret = C_AuctionHouse.IsThrottledMessageSystemReady
+  if pret and not pret() then return end -- une requête est déjà en route : elle pousse aussi, la nôtre serait jetée
   C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
 end
 
-local function requestScan()
-  if scanLeft() > 0 then return end
-  lastRequest, AzerothCommuneDB.scanDemande = GetTime(), time()
-  C_AuctionHouse.ReplicateItems()
-  print("Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (jusqu'à 3 min).")
-  attenteDepuis = lastRequest
-  local depuis = attenteDepuis
-  for _, s in ipairs({ 5, 20, 60 }) do
+-- Attend la réponse de la demande faite à GetTime() = depuis : une poussée toutes les 10 s jusqu'à 3 min, puis le dire.
+local function attendre(depuis)
+  attenteDepuis = depuis
+  local reste = ATTENTE - (GetTime() - depuis)
+  for s = 5, reste - 1, PAS do
     C_Timer.After(s, function()
       if attenteDepuis == depuis and enAttente() and ahOpen then safe("auction_push", pousser) end
     end)
   end
-  C_Timer.After(ATTENTE, function()
+  C_Timer.After(reste, function()
     if attenteDepuis ~= depuis or reading or (readAt and readAt >= depuis) then return end
     print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min.")
   end)
+end
+
+local function requestScan()
+  if scanLeft() > 0 then
+    -- Une demande d'avant un /reload, pas encore lue et de moins de 3 min : on continue de la pousser.
+    local d, m = AzerothCommuneDB.scanDemande, AzerothCommuneMarket[house()]
+    if not enAttente() and d and time() - d < ATTENTE and not (m and m.time and m.time >= d) then
+      attendre(GetTime() - (time() - d))
+    end
+    return
+  end
+  lastRequest, AzerothCommuneDB.scanDemande = GetTime(), time()
+  C_AuctionHouse.ReplicateItems()
+  print("Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (jusqu'à 3 min).")
+  attendre(lastRequest)
 end
 
 -- Public : un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la
