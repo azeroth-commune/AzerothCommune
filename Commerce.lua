@@ -570,8 +570,9 @@ local function learnDeposit()
   AzerothCommuneDB.deposit = { rate24 = median(rates), min = #mins > 0 and median(mins) or nil, checked = ns.now() }
 end
 
--- La première demande après la connexion reste parfois sans réponse (26 et 27/11/2026), une deuxième passe : une
--- relance automatique au bout de 20 s si l'HV est encore ouvert. La réponse peut tarder bien plus (2 min 20 le 30/11/2026,
+-- Sur Forever, la réponse de ReplicateItems ne descend qu'après une AUTRE requête de l'HV (30/11/2026 : demande à 23:52:57,
+-- recherche cliquée à 23:53:20, réponse aussitôt). On ne redemande donc jamais le scan (une 2e demande en moins de 15 min
+-- est ignorée et bloque) : on pousse la réponse par une recherche anodine (tissu de lin) à 5, 20 et 60 s. La réponse peut tarder bien plus (2 min 20 le 30/11/2026,
 -- le mode marchand du Négoce cherchait en même temps) : on l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
 -- recharger (un /reload perd la réponse en route, et la demande gardée bloque la suivante 15 min).
 -- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
@@ -579,7 +580,7 @@ end
 -- La dernière demande aussi est gardée à l'heure du serveur (AzerothCommuneDB.scanDemande) : une demande restée sans
 -- réponse, puis un /reload ou une reconnexion, et la suivante partait trop tôt, sans réponse non plus (29/11/2026).
 local ATTENTE = 3 * 60
-local attenteDepuis -- GetTime() de la première demande de l'attente en cours (la relance ne la repousse pas)
+local attenteDepuis -- GetTime() de la demande en attente
 -- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
 local function scanLeft()
   local left = lastRequest and SCAN_COOLDOWN - (GetTime() - lastRequest) or 0
@@ -596,19 +597,23 @@ local function enAttente()
   return attenteDepuis and not reading and not (readAt and readAt >= attenteDepuis) and GetTime() - attenteDepuis < ATTENTE
 end
 
-local function requestScan(relance)
-  if not relance and scanLeft() > 0 then return end
+-- Une recherche anodine, pour faire descendre la réponse du scan en attente (voir plus haut).
+local function pousser()
+  C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
+end
+
+local function requestScan()
+  if scanLeft() > 0 then return end
   lastRequest, AzerothCommuneDB.scanDemande = GetTime(), time()
   C_AuctionHouse.ReplicateItems()
-  if relance then
-    return print("Azeroth Commune : pas encore de réponse, lecture de l'hôtel des ventes redemandée ; garde l'HV ouvert.")
-  end
   print("Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (jusqu'à 3 min).")
   attenteDepuis = lastRequest
   local depuis = attenteDepuis
-  C_Timer.After(20, function()
-    if attenteDepuis == depuis and enAttente() and ahOpen then requestScan(true) end
-  end)
+  for _, s in ipairs({ 5, 20, 60 }) do
+    C_Timer.After(s, function()
+      if attenteDepuis == depuis and enAttente() and ahOpen then safe("auction_push", pousser) end
+    end)
+  end
   C_Timer.After(ATTENTE, function()
     if attenteDepuis ~= depuis or reading or (readAt and readAt >= depuis) then return end
     print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min.")

@@ -1505,7 +1505,9 @@ assert(mn.known[3307] == "optimal" and mn.rank == 140 and mn.scanned and not mn.
 assert(mn.known[3310], "connue mais absente de la liste de la fenêtre : gardée")
 ns.char, ns.run = char0, run0
 -- Lecture de l'HV : le scan appelle lui-même le signal « type relevé à nouveau » (#41 : plus de crochet).
-C_AuctionHouse = { ReplicateItems = noop, GetNumReplicateItems = function() return 1 end,
+pousses = 0 -- global : check.lua est à 200 locales
+C_AuctionHouse = { ReplicateItems = noop, MakeItemKey = function(id) return { itemID = id } end,
+  SendSearchQuery = function() pousses = pousses + 1 end, GetNumReplicateItems = function() return 1 end,
   GetReplicateItemInfo = function() return nil, nil, 5, nil, nil, nil, nil, nil, nil, 500, nil, nil, nil, nil, nil, nil, 2772 end }
 -- La maison de l'HV vient de la lib (lib.MaisonHV, GameData#24) : « n° de serveur-faction », le numéro tiré du GUID
 -- (LibCommune#35 : le jeu ne donne plus le royaume).
@@ -1522,9 +1524,9 @@ print, C_Timer.After = function(m) dits[#dits + 1] = m end, function(_, fn) fn()
 C_AuctionHouse.ReplicateItems = function() demandes = demandes + 1 end
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 C_Timer.After, C_AuctionHouse.ReplicateItems = after0, rep0
-assert(demandes == 2, "sans réponse, une seule relance automatique")
-assert(dits[1]:find("demandée") and dits[2]:find("redemandée") and dits[3] and dits[3]:find("pas de réponse"),
-  "scan demandé, relancé, puis sans réponse : dit dans le chat")
+assert(demandes == 1 and pousses == 3, "sans réponse : jamais de 2e demande, la réponse poussée par 3 recherches")
+assert(dits[1]:find("demandée") and dits[2] and dits[2]:find("pas de réponse"),
+  "scan demandé, puis sans réponse : dit dans le chat")
 end
 GetTime = function() return 20000 end -- la demande suivante passe le délai de 15 min
 print = noop
@@ -1562,7 +1564,7 @@ AzerothCommuneDB.scanDemande = os.time() - 16 * 60
 C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
 end
 -- #122 : AzerothCommune:ScanHVEnAttente() dit si un scan est dû ou attend sa réponse ; la réponse est attendue jusqu'à
--- 3 min (relance à 20 s), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
+-- 3 min (recherches qui la poussent à 5, 20 et 60 s, jamais de 2e demande), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
 do
 local rep0, after0, dits, minuteurs, demandes, scanned0 = C_AuctionHouse.ReplicateItems, C_Timer.After, {}, {}, 0, scanned
 local horloge = 70000
@@ -1585,9 +1587,10 @@ assert(AzerothCommune:ScanHVEnAttente() == false, "HV fermé pendant l'attente :
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 ecouler(1)
 assert(demandes == 1 and AzerothCommune:ScanHVEnAttente() == true, "HV rouvert pendant l'attente : vrai, pas de 2e demande")
+local p0 = pousses
 horloge = 70020
-ecouler(20)
-assert(demandes == 2 and dits[#dits]:find("redemandée ; garde l'HV ouvert", 1, true), "relance à 20 s, l'HV à garder ouvert")
+ecouler(5) ecouler(20) ecouler(60)
+assert(demandes == 1 and pousses == p0 + 3, "réponse poussée par des recherches, pas de 2e demande")
 horloge = 70179
 assert(AzerothCommune:ScanHVEnAttente() == true, "2 min 59 sans réponse : toujours en attente")
 horloge = 70180
@@ -1602,13 +1605,14 @@ hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 6
 minuteurs, dits = {}, {}
 commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
 ecouler(1)
-assert(demandes == 3 and AzerothCommune:ScanHVEnAttente() == true, "nouvelle demande en attente")
+assert(demandes == 2 and AzerothCommune:ScanHVEnAttente() == true, "nouvelle demande en attente")
 horloge = 72010
 commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
 assert(AzerothCommune:ScanHVEnAttente() == false, "HV lu : plus en attente")
 horloge = 72180
-ecouler(20) ecouler(180)
-assert(demandes == 3 and not dits[#dits]:find("pas de réponse", 1, true), "lu : ni relance ni message d'absence")
+local p1 = pousses
+ecouler(5) ecouler(20) ecouler(60) ecouler(180)
+assert(pousses == p1 and demandes == 2 and not dits[#dits]:find("pas de réponse", 1, true), "lu : ni recherche qui pousse ni message d'absence")
 commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
 AzerothCommuneDB.scanDemande, scanned = os.time() - 16 * 60, scanned0
 C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint

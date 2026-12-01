@@ -53,8 +53,8 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         ecouler(1)
         assertEquals(1, demandes)
         local b = AzerothCommuneScanHV
-        h = t0 + 20; ecouler(20)
-        assertEquals(2, demandes) -- relance à 20 s
+        h = t0 + 20; ecouler(5); ecouler(20); ecouler(60)
+        assertEquals(1, demandes) -- jamais de 2e demande : des recherches poussent la réponse
         h = t0 + 150
         b:GetScript("OnUpdate")(b, 1)
         assertEquals("1/2 Demande… 150 s", b:GetText())
