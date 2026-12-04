@@ -5,7 +5,7 @@
 --     (Base.lua) remplace le champ entier : la vérité corrige ;
 --   * annoncée aux add-ons par AzerothCommune:QuandLettreEnvoyee(fn) : fn(GUID du destinataire ou nil s'il n'est pas à moi,
 --     nom saisi, objets = { { id = , count = }, … }, lettre = { money = or envoyé, cod = contre-remboursement, sujet = } ;
---     cuivre, 0 sans or ; Negoce#94).
+--     cuivre, 0 sans or ni contre-remboursement ; AzerothCommune#124, pour Negoce#94).
 -- Le courrier n'est complété que si « inventaires » est souscrit ; le rappel est appelé dans tous les cas (un signal, pas
 -- un relevé). SendMail (et C_SecureTransfer.SendMail quand il existe) retient le destinataire et les pièces jointes au
 -- moment de l'appel ; la lettre est comptée à MAIL_SEND_SUCCESS, oubliée à MAIL_FAILED.
