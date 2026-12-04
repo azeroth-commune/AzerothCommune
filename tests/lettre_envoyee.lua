@@ -43,6 +43,29 @@ test("une lettre avec pièces jointes à l'un de mes personnages : à son courri
     assertEquals("vert", lib.Sondes()["lettre envoyée"].etat)
 end)
 
+test("le rappel passe aussi la lettre : l'or envoyé et le contre-remboursement (Negoce#94)", function()
+    local argent, cr = GetSendMailMoney, GetSendMailCOD
+    GetSendMailMoney = function() return 10000 end
+    GetSendMailCOD = function() return 0 end
+    local ok, err = pcall(envoyer, "Durgan", 1, "MAIL_SEND_SUCCESS")
+    GetSendMailMoney, GetSendMailCOD = argent, cr
+    assert(ok, err)
+    local l = recus[#recus][4]
+    assertType("table", l)
+    assertEquals(10000, l.money); assertEquals(0, l.cod); assertEquals("Pour le projet", l.sujet)
+end)
+
+test("une lettre sans or : money = 0 ; contre-remboursement gardé à part", function()
+    local argent, cr = GetSendMailMoney, GetSendMailCOD
+    GetSendMailMoney = function() return 0 end
+    GetSendMailCOD = function() return 2500 end
+    local ok, err = pcall(envoyer, "Durgan", 1, "MAIL_SEND_SUCCESS")
+    GetSendMailMoney, GetSendMailCOD = argent, cr
+    assert(ok, err)
+    local l = recus[#recus][4]
+    assertEquals(0, l.money); assertEquals(2500, l.cod)
+end)
+
 test("lue par AC:Lire(« inventaires ») dans le courrier du destinataire", function()
     local d = lib:Lire("inventaires", ALT)
     local fiche = d and d.persos[ALT]

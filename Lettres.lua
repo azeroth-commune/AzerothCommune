@@ -4,7 +4,8 @@
 --     (chars[destinataire].mail, type « inventaires »), sans attendre qu'il ouvre sa boîte ; la relève suivante de sa boîte
 --     (Base.lua) remplace le champ entier : la vérité corrige ;
 --   * annoncée aux add-ons par AzerothCommune:QuandLettreEnvoyee(fn) : fn(GUID du destinataire ou nil s'il n'est pas à moi,
---     nom saisi, objets = { { id = , count = }, … }).
+--     nom saisi, objets = { { id = , count = }, … }, lettre = { money = or envoyé, cod = contre-remboursement, sujet = } ;
+--     cuivre, 0 sans or ; Negoce#94).
 -- Le courrier n'est complété que si « inventaires » est souscrit ; le rappel est appelé dans tous les cas (un signal, pas
 -- un relevé). SendMail (et C_SecureTransfer.SendMail quand il existe) retient le destinataire et les pièces jointes au
 -- moment de l'appel ; la lettre est comptée à MAIL_SEND_SUCCESS, oubliée à MAIL_FAILED.
@@ -67,7 +68,7 @@ local function compter(l)
     table.insert(c.mail, { sender = lib.Personnage().nom, subject = l.sujet, money = l.money, cod = l.cod, items = l.items })
   end
   for _, fn in ipairs(ns.rappelsLettre) do
-    local ok, err = pcall(fn, guid, l.nom, objets)
+    local ok, err = pcall(fn, guid, l.nom, objets, { money = l.money or 0, cod = l.cod or 0, sujet = l.sujet })
     if not ok then signaler(err) end
   end
 end
