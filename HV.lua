@@ -368,6 +368,7 @@ end
 
 -- Une recherche anodine, pour faire descendre la réponse du scan en attente (voir plus haut).
 local function pousser()
+  if AzerothCommuneDB.sansPoussee then return end -- ponytail: interrupteur de mesure (scénario scan-mesure), part avec la réécriture
   local pret = C_AuctionHouse.IsThrottledMessageSystemReady
   if pret and not pret() then return end -- une requête est déjà en route : elle pousse aussi, la nôtre serait jetée
   C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
