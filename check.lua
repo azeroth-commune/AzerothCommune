@@ -2347,6 +2347,13 @@ do (function()
   assert(#lib.QuiSaitFabriquer(9999) == 0, "personne : {}")
   assert(lib.Metiers(ALT).Forge.rang == 50 and lib.Metiers(ALT).Forge.connues[2662] and lib.Metiers(MOI).Minage.connues == nil
     and lib.Metiers(AILLEURS) == nil, "métiers d'un autre ; jamais relevé : nil")
+  -- Revue de #129 : un métier abandonné (recettes relevées, plus dans la fiche) n'est plus rendu.
+  AzerothCommuneDB.chars[AILLEURS] = { professions = { { name = "Couture", rank = 10, max = 75 } },
+    recipes = { Minage = { rank = 150, max = 150, known = { [1] = "optimal" } }, Couture = { rank = 5, max = 75, known = { [2] = true } } },
+  }
+  local ab = lib.Metiers(AILLEURS)
+  assert(ab.Minage == nil and ab.Couture.rang == 10 and ab.Couture.connues[2], "métier abandonné : plus rendu")
+  AzerothCommuneDB.chars[AILLEURS] = nil
   dire("métiers, qui sait fabriquer, QuandChange")
 
   -- Cours et état de l'HV : le scan du socle (un objet absent : plus en vente) ; la ligne en mots du langage commun.

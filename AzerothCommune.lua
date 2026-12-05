@@ -286,7 +286,7 @@ end
 
 -- { guid, nom, niveau, faction } du personnage connecté (guid nil ou le sien), lu dans le jeu, ou d'un personnage du joueur
 -- dont la base a la fiche (écrite à chaque connexion de ce personnage : Base.lua) ; nil sinon. Pas une question à types : la
--- fiche est écrite sans souscription. ns.perso : le même, pour le socle lui-même.
+-- fiche est écrite sans souscription.
 -- ponytail: pas de GetPlayerInfoByGUID pour un autre joueur (forme de ses retours pas relevée sur Forever) ; à ajouter
 -- quand un add-on aura besoin du nom d'un autre joueur par son GUID.
 local function perso(guid)
@@ -299,7 +299,7 @@ local function perso(guid)
   end
   return ns.personnage(guid)
 end
-ns.perso, ns.monGUID = perso, monGUID
+ns.monGUID = monGUID
 lib.Personnage = perso
 
 -- Range une liste de GUID : le connecté d'abord, puis par nom (celui de la fiche), puis par GUID.

@@ -1,7 +1,7 @@
 -- Azeroth Commune : fenêtres, tableaux triables, montants et noms d'objets, pour tous les add-ons.
 -- Appel avec un point (AzerothCommune.Argent(c), pas :Argent) : ces fonctions servent aussi telles quelles de fmt à un
 -- tableau. Seule la géométrie des fenêtres (place et taille, de l'interface) est sauvegardée ici, dans
--- AzerothCommuneDB.fenetres ; le reste de ce qui doit durer (tri d'un tableau, base des objets) est une table de l'add-on,
+-- AzerothCommuneDB.fenetres ; le reste de ce qui doit durer (tri d'un tableau) est une table de l'add-on,
 -- passée en paramètre (opts.store). Les noms d'objets se lisent par la question AC.Objet(id) (#128).
 local _, ns = ...
 local lib = AzerothCommune

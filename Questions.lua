@@ -57,9 +57,11 @@ function lib.Metiers(guid)
     return m
   end
   for _, p in ipairs(c.professions or {}) do if p.name then metier(p.name, p.rank, p.max) end end
+  local aFiche = next(out) ~= nil
   for nom, r in pairs(c.recipes or {}) do
-    local m = metier(nom, r.rank, r.max)
-    if type(r.known) == "table" then
+    -- Un métier abandonné garde ses recettes relevées (jamais élaguées) : la fiche, quand elle existe, dit les métiers qu'il a.
+    local m = (not aFiche or out[nom]) and metier(nom, r.rank, r.max)
+    if m and type(r.known) == "table" then
       m.connues = {}
       for k in pairs(r.known) do m.connues[k] = true end -- la difficulté (lue en fenêtre) n'est plus rendue
     end

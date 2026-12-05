@@ -286,6 +286,7 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
     AzerothCommuneItems = AzerothCommuneItems or {}
     -- Les types retirés (#129), sans lecteur : leurs données d'avant effacées (sinon gardées pour rien, sans /ac effacer).
     AzerothCommuneDB.taxi, AzerothCommuneDB.addons, AzerothCommuneDB.addons_scanned = nil, nil, nil
+    AzerothCommuneDB.errors.taxi = nil -- la dernière erreur du relevé des prix des vols (safe("taxi"), Commerce.lua)
     for _, t in ipairs({ "réputations", "quêtes terminées", "prix des vols", "add-ons installés" }) do
       AzerothCommuneDB.lots[t] = nil
       if AzerothCommuneDB.souscriptions then AzerothCommuneDB.souscriptions[t] = nil end
