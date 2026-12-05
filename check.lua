@@ -49,6 +49,49 @@ end
 assert(#nos == 0, "encore la lib ou GameData dans nos add-ons : " .. table.concat(nos, ", "))
 print("Azeroth Commune : ni LibStub ni GameDataAPI dans les fichiers chargés" .. (#(arg or {}) > 0 and (" (socle et " .. table.concat(arg, ", ") .. ")") or "") .. " OK")
 
+-- Architecture (#129, ADR 0005 de l'atelier) : aucun add-on voisin (les dossiers d'à côté, là d'où luajit est lancé, le socle
+-- excepté) ne nomme un nom retiré du global, ni les SavedVariables du socle. Un nom retiré compte quand il suit le global ou
+-- l'un de ses alias dans le fichier (local AC = AzerothCommune) : « AC:Lire(… », pas le libellé « Lire » d'un bouton ;
+-- commentaires ôtés. Pas lus : les check.lua (leurs propres tests d'architecture nomment ces noms) et les scénarios de
+-- Diagnostic (DiagnosticScenarios.lua, écrit par tools/scenarios.py : un scénario observe le socle en jeu).
+do
+  local RETIRES = { "Lire", "Souscrire", "PrixMarchands", "QuandReleve", "RetenirObjet", "types", "provenances", "Signaler",
+    "MaisonHV", "Build", "DeclarerSonde", "Sonder", "EstBanque", "Fusionner", "TrierLignes", "JsonSur", "EXPORT_N",
+    "EXPORT_PAGE_BYTES", "NePlusSuivre", "ScanHVEnAttente", "fournisseurs", "ChampsARelever", "LireParFournisseurs",
+    "ReleverRecettes", "RangerRecettes", "ReleverRecettesSansFenetre" }
+  local function nommes(code) -- les noms retirés et les SavedVariables du socle que nomme ce code
+    code = code:gsub("%-%-[^\n]*", "")
+    local alias, out = { AzerothCommune = true }, {}
+    for a in code:gmatch("local%s+([%a_][%w_]*)[%w_,%s]*=%s*AzerothCommune%f[^%w_]") do alias[a] = true end
+    for a in pairs(alias) do
+      for _, n in ipairs(RETIRES) do
+        if code:find("%f[%w_]" .. a .. "%s*[.:]%s*" .. n .. "%f[^%w_]") then out[#out + 1] = a .. "." .. n end
+      end
+    end
+    for _, sv in ipairs({ "AzerothCommuneDB", "AzerothCommuneItems", "AzerothCommuneMarket" }) do
+      if code:find(sv .. "%f[^%w_]") then out[#out + 1] = sv end
+    end
+    return out
+  end
+  local exemple = nommes("local AC, M = AzerothCommune, {}\nAC:Lire(\"objets\") -- AC.Souscrire\nlocal t = { \"Lire\", x.Build }\n"
+    .. "f(AzerothCommuneDB)")
+  assert(#exemple == 2 and exemple[1] == "AC.Lire" and exemple[2] == "AzerothCommuneDB", table.concat(exemple, ", "))
+  local trouves, lus = {}, 0
+  local liste = io.popen("find . -mindepth 2 -name '*.lua' -not -path '*/.*/*' -not -path './AzerothCommune/*'")
+  for f in liste:lines() do
+    local nom = f:match("[^/]+$")
+    if nom ~= "check.lua" and nom ~= "DiagnosticScenarios.lua" then
+      local h = io.open(f)
+      lus = lus + 1
+      for _, n in ipairs(nommes(h:read("*a"))) do trouves[#trouves + 1] = f:sub(3) .. " : " .. n end
+      h:close()
+    end
+  end
+  liste:close()
+  assert(#trouves == 0, "un add-on voisin nomme un nom retiré du socle ou ses SavedVariables : " .. table.concat(trouves, ", "))
+  print(("Azeroth Commune : aucun add-on voisin ne nomme un nom retiré ni les SavedVariables du socle (%d fichiers) OK"):format(lus))
+end
+
 local noop = function() end
 local cadres = {}
 CreateFrame = function()
