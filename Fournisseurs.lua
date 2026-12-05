@@ -18,7 +18,9 @@
 -- Fournisseurs lus (rien de leur code n'est repris) : Auctionator (« All Rights Reserved ») et TSM par leur API publique
 -- seulement ; AuctionDB (GPL v3 dans son LICENSE, LGPLv3 dans son TOC) n'a pas d'API publique : ses SavedVariables, au
 -- format décrit dans son History.lua. Sa qty compte aussi les enchères sans achat immédiat.
--- Chargé après AzerothCommune.lua : la maison de l'HV et la faction viennent de ses relevés sondés.
+-- Chargé après AzerothCommune.lua : la maison de l'HV et la faction viennent de ses relevés sondés. Tout est privé (ns) : les
+-- add-ons lisent le cours par la question AzerothCommune.Cours (Questions.lua).
+local _, ns = ...
 local lib = AzerothCommune
 
 local HV = "cours de l'HV"
@@ -26,22 +28,22 @@ local CHAMPS = { [HV] = { "min", "qty", "auctions", "tiers", "hist" } }
 local APPELANT = "AzerothCommune" -- l'API d'Auctionator demande le nom de l'add-on qui l'appelle
 local AUCTIONDB_RECENT = 6 * 3600 -- un scan d'AuctionDB plus vieux : son historique n'est plus frais pour ton HV
 
-local function maison() return lib.MaisonHV() end -- même clé que AzerothCommuneMarket, sondée ; nil si la faction est inconnue
+local function maison() return ns.maisonHV() end -- même clé que AzerothCommuneMarket, sondée ; nil si la faction est inconnue
 
 -- Sondes des fournisseurs : un prix numérique, ou rien, pour un objet. Vérifiées sur la première ligne non nulle de chaque
 -- lecture (relevé en masse : un objet sans prix ne dit rien du format) ; un fournisseur absent n'est jamais lu : sa sonde
 -- reste « pas encore vue », sans relevé sans contexte.
 local function prixOuRien(p) return p == nil or type(p) == "number" end
-lib.DeclarerSonde("prix Auctionator", "Auctionator.API.v1 rend un prix et un âge numériques, ou rien",
+ns.declarerSonde("prix Auctionator", "Auctionator.API.v1 rend un prix et un âge numériques, ou rien",
   function(p, age) return prixOuRien(p) and prixOuRien(age) end)
-lib.DeclarerSonde("prix TSM", "TSM_API.GetCustomPriceValue rend un prix numérique, ou rien", prixOuRien)
-lib.DeclarerSonde("prix AuctionDB", "AuctionDBForeverSaved : la ligne d'un objet est « heure,min,médiane,qté … », ou rien",
+ns.declarerSonde("prix TSM", "TSM_API.GetCustomPriceValue rend un prix numérique, ou rien", prixOuRien)
+ns.declarerSonde("prix AuctionDB", "AuctionDBForeverSaved : la ligne d'un objet est « heure,min,médiane,qté … », ou rien",
   function(l) return l == nil or (type(l) == "string" and l:find("^%d+,%d+,%d+,%d+") ~= nil) end)
 -- Une fonction qui sonde nom sur sa première ligne non nulle seulement (une par lecteur, donc par lecture).
 local function premiereLigne(nom)
   local faite = false
   return function(premier, ...)
-    if not faite and premier ~= nil then faite = true; lib.Sonder(nom, premier, ...) end
+    if not faite and premier ~= nil then faite = true; ns.sonder(nom, premier, ...) end
   end
 end
 
@@ -68,7 +70,7 @@ end
 
 -- Chaque fournisseur : lecteur() rend une fonction (itemID) -> { champ = valeur } s'il est présent, sinon nil. lourds :
 -- les champs qu'il donne encore à côté du scan de GameData (pas de copie), frais() : ses données valent pour ton HV.
-lib.fournisseurs = {
+ns.fournisseurs = {
   [HV] = {
     { nom = "Auctionator", provenance = "autre add-on", champs = { "min", "age" },
       lecteur = function()
@@ -133,7 +135,7 @@ end
 
 local function presents(typeDeDonnees)
   local out = {}
-  for _, f in ipairs(lib.fournisseurs[typeDeDonnees] or {}) do
+  for _, f in ipairs(ns.fournisseurs[typeDeDonnees] or {}) do
     local ok, lire = pcall(f.lecteur)
     if ok and lire then
       local frais = false
@@ -146,7 +148,7 @@ local function presents(typeDeDonnees)
 end
 
 -- Les champs que GameData garde à son scan : tous, sauf un champ lourd qu'un fournisseur présent tient, frais, pour ton HV.
-function lib:ChampsARelever(typeDeDonnees)
+function ns.champsARelever(typeDeDonnees)
   local reste = {}
   for _, c in ipairs(CHAMPS[typeDeDonnees] or {}) do reste[c] = true end
   if not maison() then return reste end
@@ -156,20 +158,20 @@ function lib:ChampsARelever(typeDeDonnees)
   return reste
 end
 
--- Appelé par lib:Lire pour un type qui a des fournisseurs ; d, lotGD : ce que rend la base (nil sans relevé).
+-- Appelé par les questions Cours et EtatHV (Questions.lua) ; d, lotGD : ce que rend la base (nil sans relevé).
 -- Rend { objet = fn(itemID) -> ligne ou nil, hv, depot } et le lot { provenance, fournisseur, champs, releve, fragile, scan }.
 -- ligne = { min, qty, auctions, tiers, hist, age, sources = { champ = nom du fournisseur } }. Lot : celui de GameData
 -- (relevé direct) s'il a scanné ton HV, sinon la provenance du premier fournisseur (« autre add-on » et son nom ; un autre
 -- add-on ne dit pas son build : ni build ni date) ; champs = { champ = qui le donne } ; releve : le lot de GameData ;
 -- scan = { time (heure du jeu, time()), scanned (date lisible) } : le dernier scan de GameData pour ton HV, absent sans lui
 -- (le lot de GameData vaut pour tous ses HV, scan pour le tien).
-function lib:LireParFournisseurs(typeDeDonnees, d, lotGD)
+function ns.lireParFournisseurs(typeDeDonnees, d, lotGD)
   local chaine = presents(typeDeDonnees)
   local gd, scan = lecteurDuSocle(d)
   if gd then -- son scan fait foi ; un fournisseur ne donne plus que ses champs lourds (l'historique), avant GameData
     -- même s'il n'est plus frais : un historique de plusieurs jours reste juste quand son dernier point a 7 h, alors que
     -- celui de GameData peut n'avoir qu'un point (il le recommence quand AuctionDB était frais). « frais » ne décide que
-    -- de ce que GameData garde à son scan (ChampsARelever).
+    -- de ce que GameData garde à son scan (ns.champsARelever).
     local avant = {}
     for _, f in ipairs(chaine) do
       if f.lourds then f.champs = f.lourds; avant[#avant + 1] = f end

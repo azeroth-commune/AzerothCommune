@@ -6,6 +6,13 @@
 -- la réserve est testée sans LibQuestieDB, le direct avec une fausse LibQuestieDB posée le temps d'un test (le vrai est remis
 -- après) ; les tests « vrai QuestieDB » ne tournent que s'il a été ajouté aux racines.
 local BASE = "base des quêtes"
+-- La base et son lot par l'accesseur privé du socle (le lot dit la provenance : AzerothCommune.BaseDesQuetes ne le rend pas) ;
+-- nil, « pas encore relevé » sans données (comme le rendait AzerothCommune:Lire, retiré, #129).
+local function lire()
+    local d, lot = AzerothCommuneTest.ns.lire[BASE]()
+    if type(d) ~= "table" or not next(d) then return nil, "pas encore relevé" end
+    return d, lot or {}
+end
 
 -- La souscription du type et LibQuestieDB le temps d'un test (une autre a pu souscrire avant : remise après).
 -- qdb : la LibQuestieDB du test, nil : QuestieDB absent. faction (facultative) : celle du perso le temps du test.
@@ -13,7 +20,7 @@ local function avec(souscrit, fn, qdb, faction)
     local avant, vrai, uf = AzerothCommuneDB.souscriptions and AzerothCommuneDB.souscriptions[BASE], LibQuestieDB, UnitFactionGroup
     AzerothCommuneDB.souscriptions = AzerothCommuneDB.souscriptions or {}
     AzerothCommuneDB.souscriptions[BASE] = nil
-    if souscrit then assertTrue(AzerothCommune:Souscrire(BASE)) end
+    if souscrit then AzerothCommuneTest.ns.souscrire(BASE) end
     LibQuestieDB = qdb
     if faction then UnitFactionGroup = function(u) if u == "player" then return faction, faction end return uf(u) end end
     local ok, err = pcall(fn)
@@ -34,11 +41,11 @@ end
 test("vrai QuestieDB chargé : la réserve n'a construit aucune table (la construire, maintenant, prend de la mémoire)", function()
     if not LibQuestieDB then dire("QuestieDB pas chargé au simulateur : sauté") return end
     avec(true, function()
-        local direct = AzerothCommune:Lire(BASE) -- gardée : relire sans QuestieDB lâche la base en direct
+        local direct = lire() -- gardée : relire sans QuestieDB lâche la base en direct
         collectgarbage("collect")
         local avant = collectgarbage("count")
         LibQuestieDB = nil
-        local r, lot = AzerothCommune:Lire(BASE)
+        local r, lot = lire()
         collectgarbage("collect")
         local pris = collectgarbage("count") - avant
         dire("réserve (%s, %d quêtes) construite à la demande : %.0f Ko ; jusque-là rien (base en direct : %d quêtes)",
@@ -65,7 +72,7 @@ end
 
 test("sans souscription, la base des quêtes ne rend rien", function()
     avec(false, function()
-        local d, raison = AzerothCommune:Lire(BASE)
+        local d, raison = lire()
         assertNil(d)
         assertEquals("pas encore relevé", raison)
     end)
@@ -73,21 +80,21 @@ end)
 
 test("après souscription : la réserve et sa provenance (QuestieDB, version, date)", function()
     avec(true, function()
-        local d, lot = AzerothCommune:Lire(BASE)
+        local d, lot = lire()
         assertType("table", d)
         assertEquals("source externe", lot.provenance)
         assertEquals("QuestieDB", lot.source)
         assertTrue(lot.version:find("^%d+%.%d+%.%d+") ~= nil, lot.version)
         assertTrue(lot.date:find("^%d%d%d%d%-%d%d%-%d%d$") ~= nil, lot.date)
         lot.source = "modifié" -- le lot rendu est une copie
-        assertEquals("QuestieDB", (select(2, AzerothCommune:Lire(BASE))).source)
+        assertEquals("QuestieDB", (select(2, lire())).source)
     end)
 end)
 
 -- QuestieDB absent : la réserve de la faction du perso, les quêtes des deux factions dans chacune (#112).
 test("QuestieDB absent, perso de l'Alliance : ses quêtes et celles des deux factions, pas celles de la Horde", function()
     avec(true, function()
-        local d, lot = AzerothCommune:Lire(BASE)
+        local d, lot = lire()
         assertEquals("source externe", lot.provenance)
         assertEquals("Bosquet des Anciens", d[952].nom) -- Alliance
         assertEquals("Brawl at the Maul", d[99233].nom) -- les deux factions
@@ -99,7 +106,7 @@ end)
 
 test("QuestieDB absent, perso de la Horde : ses quêtes et celles des deux factions, pas celles de l'Alliance", function()
     avec(true, function()
-        local d, lot = AzerothCommune:Lire(BASE)
+        local d, lot = lire()
         assertEquals("source externe", lot.provenance)
         assertEquals("QuestieDB", lot.source)
         local q = d[4641] -- Votre place en ce monde, chez les orcs
@@ -130,7 +137,7 @@ end
 
 test("vrai cas : Bosquet des Anciens (952) est à Sombrivage, ses prérequis à Teldrassil", function()
     avec(true, function()
-        local d = AzerothCommune:Lire(BASE)
+        local d = lire()
         local q = d[952]
         assertEquals("Bosquet des Anciens", q.nom) -- nom français de QuestieDB
         assertEquals(148, q.zone) -- Sombrivage (areaID)
@@ -149,7 +156,7 @@ end)
 
 test("vrai cas : Des problèmes à Sombrivage ? (730) est une amorce, pas un prérequis", function()
     avec(true, function()
-        local d = AzerothCommune:Lire(BASE)
+        local d = lire()
         local q = d[729] -- Les absences du Prospecteur
         local amorce = false
         for _, a in ipairs(q.amorces or {}) do amorce = amorce or a == 730 end
@@ -163,7 +170,7 @@ end)
 
 test("races : À la découverte de l'Alliance (93963) est pour les Skyborne de l'Alliance seuls", function()
     avec(true, function()
-        local q = AzerothCommune:Lire(BASE)[93963]
+        local q = lire()[93963]
         assertType("table", q.races)
         assertTrue(contient(q.races, 95), "Skyborne de l'Alliance (95)")
         assertTrue(not contient(q.races, 1), "pas les Humains")
@@ -172,7 +179,7 @@ end)
 
 test("races : toute l'Alliance (952) est la liste explicite, Humain et Skyborne compris", function()
     avec(true, function()
-        local q = AzerothCommune:Lire(BASE)[952]
+        local q = lire()[952]
         assertTrue(contient(q.races, 1), "Humain (1)")
         assertTrue(contient(q.races, 95), "Skyborne de l'Alliance (95)")
         assertTrue(not contient(q.races, 96), "pas les Skyborne de la Horde")
@@ -182,18 +189,18 @@ end)
 
 test("objet de départ : Le collecteur (123) part du Plan de route du Collecteur, lâché par les gnolls Rivepatte", function()
     avec(true, function()
-        local q = AzerothCommune:Lire(BASE)[123]
+        local q = lire()[123]
         assertEquals(1307, q.objet)
         assertEquals("Plan de route du Collecteur", q.origine.nom)
         assertTrue(contient(q.origine.pnjs, "Rivepatte chétif"), "lâché par les Rivepatte chétifs")
         assertTrue(#q.origine.pnjs <= 3, "3 noms au plus")
-        assertNil(AzerothCommune:Lire(BASE)[952].origine) -- sans objet de départ
+        assertNil(lire()[952].origine) -- sans objet de départ
     end)
 end)
 
 test("zone corrigée pour l'Alliance : Almanach de Nar'thalas (78124) est à Hurlevent", function()
     avec(true, function()
-        assertEquals(1519, AzerothCommune:Lire(BASE)[78124].zone)
+        assertEquals(1519, lire()[78124].zone)
     end)
 end)
 
@@ -271,7 +278,7 @@ end
 test("QuestieDB absent : la réserve, lot « source externe », sans message", function()
     local l = dits(function()
         avec(true, function()
-            local d, lot = AzerothCommune:Lire(BASE)
+            local d, lot = lire()
             assertEquals("source externe", lot.provenance)
             assertType("table", d[952])
         end, nil)
@@ -281,7 +288,7 @@ end)
 
 test("rien sans souscription, même avec QuestieDB", function()
     avec(false, function()
-        local d, raison = AzerothCommune:Lire(BASE)
+        local d, raison = lire()
         assertNil(d)
         assertEquals("pas encore relevé", raison)
     end, fausseQuestieDB())
@@ -289,7 +296,7 @@ end)
 
 test("QuestieDB en direct : la base de la faction du perso, lot « autre add-on » et sa version", function()
     avec(true, function()
-        local d, lot = AzerothCommune:Lire(BASE)
+        local d, lot = lire()
         assertEquals("autre add-on", lot.provenance)
         assertEquals("QuestieDB", lot.source)
         assertEquals(C_AddOns.GetAddOnMetadata("AzerothCommune", "Version"), lot.version)
@@ -299,7 +306,7 @@ test("QuestieDB en direct : la base de la faction du perso, lot « autre add-on 
         for _ in pairs(d) do n = n + 1 end
         assertEquals(5, n)
         lot.source = "modifié" -- le lot rendu est une copie
-        assertEquals("QuestieDB", (select(2, AzerothCommune:Lire(BASE))).source)
+        assertEquals("QuestieDB", (select(2, lire())).source)
     end, fausseQuestieDB())
 end)
 
@@ -314,7 +321,7 @@ end
 
 test("QuestieDB en direct : suites inversées, amorces, donneur, objet de départ et origine, comme la réserve", function()
     avec(true, function()
-        local d = AzerothCommune:Lire(BASE)
+        local d = lire()
         memes({ nom = "Première", zone = 12, niveau = 5, niveau_requis = 3, races = RACES_F, suites = { 102 },
             donneur = { pnj = 1001, nom = "Ami", carte = 1429, x = 40.12, y = 50.46 } }, d[101], "101")
         memes({ nom = "Deuxième", zone = 12, niveau = 6, prerequis_un = { 101 }, amorces = { 103 },
@@ -325,7 +332,7 @@ test("QuestieDB en direct : suites inversées, amorces, donneur, objet de dépar
         memes({ nom = "Quête de classe", zone = -101, classes = { 1, 4 } }, d[106], "106")
         -- La réserve a la même forme (un vrai cas de chaque) : donneur PNJ, objet du monde, objet de départ.
         LibQuestieDB = nil
-        local r = AzerothCommune:Lire(BASE)
+        local r = lire()
         for _, q in ipairs({ r[952], d[101] }) do assertType("number", q.donneur.pnj); assertNil(q.donneur.objet) end
         for _, q in ipairs({ r[940], d[103] }) do assertType("number", q.donneur.objet); assertNil(q.donneur.pnj) end
         for _, q in ipairs({ r[123], d[104] }) do assertType("string", q.origine.nom); assertType("table", q.origine.pnjs) end
@@ -335,9 +342,9 @@ end)
 test("QuestieDB incompatible (contrat refusé) : la réserve, et la sonde prévient une seule fois", function()
     local l = dits(function()
         avec(true, function()
-            for _ = 1, 2 do assertEquals("source externe", (select(2, AzerothCommune:Lire(BASE))).provenance) end
+            for _ = 1, 2 do assertEquals("source externe", (select(2, lire())).provenance) end
         end, fausseQuestieDB(false))
-        avec(true, function() AzerothCommune:Lire(BASE) end, fausseQuestieDB(false)) -- une autre LibQuestieDB refusée
+        avec(true, function() lire() end, fausseQuestieDB(false)) -- une autre LibQuestieDB refusée
     end)
     assertEquals(1, #l, table.concat(l, " | "))
     assertTrue(l[1]:find("QuestieDB", 1, true) ~= nil, l[1])
@@ -347,7 +354,7 @@ end)
 test("vrai QuestieDB chargé au simulateur (lien QuestieDB.toc, NOTES.md de l'atelier) : toute sa base, en direct", function()
     if not LibQuestieDB then dire("QuestieDB pas chargé au simulateur : sauté") return end
     avec(true, function()
-        local d, lot = AzerothCommune:Lire(BASE)
+        local d, lot = lire()
         local n = 0
         for _ in pairs(d) do n = n + 1 end
         dire("QuestieDB %s en direct : %d quêtes (%s)", tostring(lot.version), n, tostring(F))
@@ -364,7 +371,7 @@ test("vrai QuestieDB de la version de la réserve : la réserve et la base en di
     local vrai = LibQuestieDB
     avec(true, function()
         LibQuestieDB = nil
-        local r, lotR = AzerothCommune:Lire(BASE)
+        local r, lotR = lire()
         if lotR.version ~= C_AddOns.GetAddOnMetadata("QuestieDB", "Version") then
             dire("réserve de QuestieDB %s, QuestieDB %s chargé : comparaison sautée", lotR.version,
                 tostring(C_AddOns.GetAddOnMetadata("QuestieDB", "Version")))
@@ -372,7 +379,7 @@ test("vrai QuestieDB de la version de la réserve : la réserve et la base en di
         end
         vrai.l10n.SetLocale("frFR")
         LibQuestieDB = setmetatable({}, { __index = vrai }) -- une autre table : le socle refait sa base, en français
-        local ok, d, lotD = pcall(AzerothCommune.Lire, AzerothCommune, BASE)
+        local ok, d, lotD = pcall(lire)
         vrai.l10n.SetLocale(GetLocale())
         assert(ok, d)
         assertEquals("autre add-on", lotD.provenance)

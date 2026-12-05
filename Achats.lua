@@ -23,9 +23,9 @@ local function controle()
   for _, nom in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PlaceBid" }) do
     if not (C_AuctionHouse and C_AuctionHouse[nom]) then m[#m + 1] = nom end
   end
-  return lib.Sonder("achat HV", #m == 0 and "crochets posés" or ("manque : " .. table.concat(m, ", ")))
+  return ns.sonder("achat HV", #m == 0 and "crochets posés" or ("manque : " .. table.concat(m, ", ")))
 end
-lib.DeclarerSonde("achat HV", "les appels et événements d'achat de l'HV sont là ; un achat confirmé donne un objet, une quantité et un prix, des nombres",
+ns.declarerSonde("achat HV", "les appels et événements d'achat de l'HV sont là ; un achat confirmé donne un objet, une quantité et un prix, des nombres",
   function(id, qte, prix)
     return id == "crochets posés" or (type(id) == "number" and type(qte) == "number" and qte > 0 and type(prix) == "number")
   end, controle)
@@ -41,7 +41,7 @@ ns.signaler = signaler -- aussi pour Lettres.lua
 
 -- Le courrier et les rappels ; une erreur ici est rendue au gestionnaire du jeu, la sonde est déjà passée.
 local function compter(id, qte, prix)
-  lib.Sonder("achat HV", id, qte, prix)
+  ns.sonder("achat HV", id, qte, prix)
   if type(id) ~= "number" or type(qte) ~= "number" then return end
   local guid = lib.Personnage().guid
   if ns.souscrit("inventaires") then

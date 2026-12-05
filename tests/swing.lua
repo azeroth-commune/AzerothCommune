@@ -78,7 +78,7 @@ test("swing : chaque tir avec sa durée et sa part immobile, l'envoi du Tir auto
         FireEvent("STOP_AUTOREPEAT_SPELL")
         assertEquals(false, recu[#recu].actif, "tir répété arrêté")
         assertEquals(101.5, recu[#recu].tir)
-        assertTrue(AC:NePlusSuivre("swing", fn))
+        assertTrue(AzerothCommuneTest.ns.nePlusSuivre("swing", fn))
         avant = #recu
         FireEvent("PLAYER_SWING", 2.4, TIR)
         FireEvent("START_AUTOREPEAT_SPELL")
@@ -100,7 +100,7 @@ test("swing : un autre événement du suivi ne rappelle pas (même valeur) ; la 
         FireEvent("START_AUTOREPEAT_SPELL")
         assertEquals(200, v.tir)
         assertTrue(v ~= recu[#recu], "une nouvelle valeur à chaque changement")
-        AC:NePlusSuivre("swing", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("swing", fn)
     end)
 end)
 
@@ -133,7 +133,7 @@ test("sonde swing : verte sur un tir normal ; vitesse de base illisible : part i
         r.vitesse = "Vitesse 2,80"
         FireEvent("PLAYER_SWING", 2.8, TIR)
         assertEquals("vert", AC.Sondes()["swing"].etat)
-        AC:NePlusSuivre("swing", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("swing", fn)
     end)
 end)
 
@@ -160,7 +160,7 @@ test("swing : une durée secrète passe telle quelle, sans calcul (part immobile
         FireEvent("UNIT_SPELLCAST_SENT", "player", "", "Cast-1", SECRET)
         assertEquals(n, #recu, "sort secret : on ne sait pas si c'est le Tir auto")
         assertTrue(not touchee)
-        AC:NePlusSuivre("swing", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("swing", fn)
     end)
 end)
 
@@ -179,7 +179,7 @@ test("swing : rien d'écouté sans suivi ; le premier suiveur y met le socle, le
     for _, ev in ipairs({ "PLAYER_SWING", "UNIT_SPELLCAST_SENT", "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL" }) do
         assertTrue((" " .. tout .. " "):find(" " .. ev .. " ", 1, true) ~= nil, ev .. " écouté : " .. tout)
     end
-    assertTrue(AC:NePlusSuivre("swing", fn))
+    assertTrue(AzerothCommuneTest.ns.nePlusSuivre("swing", fn))
     for _, ev in ipairs(liste) do assertTrue(not cadre:IsEventRegistered(ev), ev .. " encore écouté sans suivi") end
 end)
 
@@ -200,7 +200,7 @@ test("swing : le dernier suiveur parti, rien n'est gardé ; une valeur secrète 
         assertTrue(AC:Suivre("swing", fn))
         FireEvent("START_AUTOREPEAT_SPELL")
         FireEvent("PLAYER_SWING", 3.0, TIR)
-        AC:NePlusSuivre("swing", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("swing", fn)
         -- STOP_AUTOREPEAT_SPELL, s'il vient maintenant, n'est plus écouté : « actif » gardé serait faux.
         recu, fn = suiveur()
         assertTrue(AC:Suivre("swing", fn))
@@ -211,6 +211,6 @@ test("swing : le dernier suiveur parti, rien n'est gardé ; une valeur secrète 
         FireEvent("START_AUTOREPEAT_SPELL") -- rien ne change, mais la durée secrète ne se compare pas
         assertEquals(n + 1, #recu, "valeur secrète : rappelée sans comparaison")
         assertTrue(recu[#recu].duree == SECRET)
-        AC:NePlusSuivre("swing", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("swing", fn)
     end)
 end)

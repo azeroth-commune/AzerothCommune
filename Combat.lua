@@ -3,7 +3,8 @@
 -- au-delà de la session.
 --   AC:Suivre(lecture, fn)      : fn(valeur) tout de suite, puis à chaque changement ; true, ou false et la raison
 --                                 (« lecture inconnue », « pas une fonction »). La même fn suivie deux fois : inscrite une fois.
---   AC:NePlusSuivre(lecture, fn) : fn n'est plus rappelé ; le dernier suiveur parti, le socle cesse d'écouter le jeu.
+--   ns.nePlusSuivre(lecture, fn) : fn n'est plus rappelé ; le dernier suiveur parti, le socle cesse d'écouter le jeu (privé :
+--                                 aucun add-on ne l'appelle encore).
 --   AC:PVDuFamilier(courbe)     : les PV du familier passés par une courbe (C_CurveUtil) que le jeu évalue, tels quels.
 -- valeur : nil = inconnu, jamais « non » ; une valeur secrète passe telle quelle, pour l'affichage seulement (la portée,
 -- le familier, les munitions et l'aspect, calculés, n'en rendent jamais : une réponse secrète y donne nil). Une table
@@ -11,6 +12,7 @@
 -- Lectures : « portée » (une chaîne, voir portee), « familier » (une table, voir familier), « swing » (une table,
 -- voir surSwing), « munitions » (un nombre ou false, voir munitions), « aspect » (une chaîne, voir aspect), « pv du
 -- familier » (un nombre ou une valeur secrète, voir pvDuFamilier) et « déplacement » (true ou false, voir deplacement).
+local _, ns = ...
 local lib = AzerothCommune
 
 local TIR, MELEE = 2, 0 -- Enum.PlayerSwingType.Ranged, .MainHand
@@ -60,7 +62,7 @@ local function portee()
   if not InCombatLockdown() or (cible and attaquable and UnitIsDead("target") == false) then
     proche, g = demander(CheckInteractDistance, "target", 4)
   end
-  lib.Sonder("portée", a, b, c, d, e, f, g)
+  ns.sonder("portée", a, b, c, d, e, f, g)
   if not (cible and attaquable) then return nil end
   if melee == nil then melee = coupure end
   if tir == nil then tir = tirAuto end
@@ -68,7 +70,7 @@ local function portee()
   if tir then return "tir" end
   if melee == false and tir == false and proche ~= nil then return proche and "zone morte" or "trop loin" end
 end
-lib.DeclarerSonde("portée",
+ns.declarerSonde("portée",
   "sur la cible, UnitExists, UnitCanAttack, la portée native de la mêlée puis du tir (C_SwingTimer), celles de Coupure d'ailes "
     .. "puis du Tir automatique, et le test « suivre » (28 m) rendent oui, non ou nil : ni absents, ni secrets, ni en erreur",
   ouiNonOuNil, function() portee() end)
@@ -109,13 +111,13 @@ local function familier()
       if nourritures then nourritures[i] = t end
     end
   end
-  lib.Sonder("familier", a, b, c, d, e)
+  ns.sonder("familier", a, b, c, d, e)
   if present == nil then return nil end
   if humeur ~= 1 and humeur ~= 2 and humeur ~= 3 then humeur = nil end
   if not present then return { present = false } end
   return { present = true, mort = mort, humeur = humeur, nourritures = nourritures or nil, grondement = grondement }
 end
-lib.DeclarerSonde("familier",
+ns.declarerSonde("familier",
   "UnitExists et UnitIsDead sur le familier rendent oui, non ou nil ; C_PetInfo.GetPetHappiness une humeur de 1 à 3 ou "
     .. "rien, GetPetFoodTypes une liste de noms ou rien, et le lancement automatique du Grondement dans la barre du "
     .. "familier (GetPetActionInfo) oui, non ou rien : ni absents, ni secrets, ni en erreur",
@@ -177,7 +179,7 @@ local function surSwing(ev, ...)
     local tir = est(genre, TIR)
     local base, noteBase
     if tir then base, noteBase = vitesseDeBase() end
-    lib.Sonder("swing", noter(duree), noter(genre), noteBase)
+    ns.sonder("swing", noter(duree), noter(genre), noteBase)
     if not tir then return end
     local lisible = not secret(duree) and type(duree) == "number" and duree > 0
     local t = changerSwing()
@@ -192,7 +194,7 @@ local function surSwing(ev, ...)
   elseif ev == "STOP_AUTOREPEAT_SPELL" then changerSwing().actif = false
   end
 end
-lib.DeclarerSonde("swing",
+ns.declarerSonde("swing",
   "à chaque coup, PLAYER_SWING rend une durée positive et un type de swing (0, 1 ou 2), ni secrets ; pour un tir, "
     .. "l'infobulle de l'arme à distance donne sa vitesse de base",
   function(duree, genre, base)
@@ -232,10 +234,10 @@ local function pvDuFamilier(courbe)
   local v, b
   if present and not courbe then b = "courbe absente"
   elseif present then v, b = affichable(UnitHealthPercent, "pet", true, courbe) end
-  lib.Sonder("pv du familier", a, b)
+  ns.sonder("pv du familier", a, b)
   return v
 end
-lib.DeclarerSonde("pv du familier",
+ns.declarerSonde("pv du familier",
   "UnitExists(\"pet\") rend oui, non ou nil ; familier là, UnitHealthPercent(\"pet\", true, courbe) rend un nombre ou une "
     .. "valeur secrète : ni absente, ni en erreur",
   function(a, b) return ouiNonOuNil(a) and (b == nil or nombreOuSecret(b)) end,
@@ -243,17 +245,17 @@ lib.DeclarerSonde("pv du familier",
 function lib:PVDuFamilier(courbe) return pvDuFamilier(courbe) end
 local function mana()
   local v, note = affichable(UnitPower, "player", MANA)
-  lib.Sonder("mana", note)
+  ns.sonder("mana", note)
   return v
 end
 local function manaMax()
   local v, note = affichable(UnitPowerMax, "player", MANA)
-  lib.Sonder("mana max", note)
+  ns.sonder("mana max", note)
   return v
 end
-lib.DeclarerSonde("mana", "UnitPower(\"player\", 0) rend un nombre, ou une valeur secrète (en combat)", nombreOuSecret,
+ns.declarerSonde("mana", "UnitPower(\"player\", 0) rend un nombre, ou une valeur secrète (en combat)", nombreOuSecret,
   function() mana() end)
-lib.DeclarerSonde("mana max", "UnitPowerMax(\"player\", 0) rend un nombre, ou une valeur secrète (en combat)", nombreOuSecret,
+ns.declarerSonde("mana max", "UnitPowerMax(\"player\", 0) rend un nombre, ou une valeur secrète (en combat)", nombreOuSecret,
   function() manaMax() end)
 
 -- Les formes du druide et Shifting Power, par leur ID, dans l'ordre des notes de leurs sondes : Ours, Ours redoutable,
@@ -294,11 +296,11 @@ end
 local function coutsDesFormes()
   if InCombatLockdown() then return coutsGardes or {} end
   local t, notes = parForme(coutDe)
-  lib.Sonder("coût des formes", notes)
+  ns.sonder("coût des formes", notes)
   coutsGardes = t
   return t
 end
-lib.DeclarerSonde("coût des formes",
+ns.declarerSonde("coût des formes",
   "hors combat, C_Spell.GetSpellPowerCost rend un coût en mana numérique pour chaque forme connue (et Shifting Power) : "
     .. "ni absent, ni secret, ni en erreur",
   notesAttendues(function(n) return type(n) == "number" end), function() coutsDesFormes() end)
@@ -311,10 +313,10 @@ local function manqueDe(id)
 end
 local function pasAssezDeMana()
   local t, notes = parForme(manqueDe)
-  lib.Sonder("pas assez de mana", notes)
+  ns.sonder("pas assez de mana", notes)
   return t
 end
-lib.DeclarerSonde("pas assez de mana",
+ns.declarerSonde("pas assez de mana",
   "C_Spell.IsSpellUsable rend en 2e retour oui ou non (« pas assez de mana ») pour chaque forme connue (et Shifting Power) : "
     .. "ni absent, ni secret, ni en erreur",
   notesAttendues(function(n) return type(n) == "boolean" end), function() pasAssezDeMana() end)
@@ -330,7 +332,7 @@ local function munitions()
   local compte, c = brut(GetInventoryItemCount, "player", AMMO)
   local sacs, d
   if type(id) == "number" then sacs, d = brut((C_Item or {}).GetItemCount, id) end
-  lib.Sonder("munitions", a, b, c, d)
+  ns.sonder("munitions", a, b, c, d)
   if utilise == false then return false end
   if utilise == nil then return nil end
   if b == nil then return 0 end -- l'emplacement répond vide : rien à tirer
@@ -349,7 +351,7 @@ local function typesOuNil(...)
     return true
   end
 end
-lib.DeclarerSonde("munitions",
+ns.declarerSonde("munitions",
   "UnitUsesAmmo rend oui, non ou nil ; GetInventoryItemID et GetInventoryItemCount sur l'emplacement de munitions, et "
     .. "C_Item.GetItemCount de cet objet, un nombre ou rien : ni absents, ni secrets, ni en erreur",
   typesOuNil("boolean", "number", "number", "number"), function() munitions() end)
@@ -376,14 +378,14 @@ local function aspect()
     local _, m = demander(secrets.ShouldSpellAuraBeSecret, asp[2])
     notes[2 * i], notes[2 * i + 1] = n, m -- des nil parmi les notes : pas de #notes
   end
-  lib.Sonder("aspect", unpack(notes, 1, 1 + 2 * #ASPECTS))
+  ns.sonder("aspect", unpack(notes, 1, 1 + 2 * #ASPECTS))
   if actif then return actif end
   if inconnu or combat == nil then return nil end
   if not combat then return "aucun" end
   for i = 3, 1 + 2 * #ASPECTS, 2 do if notes[i] ~= false then return nil end end -- en combat : lisibles seulement si le jeu le dit
   return "aucun"
 end
-lib.DeclarerSonde("aspect",
+ns.declarerSonde("aspect",
   "InCombatLockdown rend oui ou non ; pour chaque aspect, C_Spell.GetSpellName un nom, C_UnitAuras.GetAuraDataBySpellName "
     .. "ton aura ou rien, C_Secrets.ShouldSpellAuraBeSecret oui ou non : ni absents, ni secrets, ni en erreur",
   function(combat, ...)
@@ -402,11 +404,11 @@ lib.DeclarerSonde("aspect",
 local mouvement -- le dernier événement de déplacement depuis le suivi : true (commencé), false (fini), nil (aucun)
 local function deplacement()
   local v, note = demander(IsPlayerMoving)
-  lib.Sonder("déplacement", note)
+  ns.sonder("déplacement", note)
   if mouvement ~= nil then return mouvement end
   return v
 end
-lib.DeclarerSonde("déplacement", "IsPlayerMoving() rend oui ou non : ni absente, ni secrète, ni en erreur",
+ns.declarerSonde("déplacement", "IsPlayerMoving() rend oui ou non : ni absente, ni secrète, ni en erreur",
   function(note) return type(note) == "boolean" end, function() deplacement() end)
 
 local LECTURES = {
@@ -533,7 +535,7 @@ function lib:Suivre(lecture, fn)
   return true
 end
 
-function lib:NePlusSuivre(lecture, fn)
+function ns.nePlusSuivre(lecture, fn)
   local l = LECTURES[lecture]
   if not l then return false, "lecture inconnue" end
   local s = suivis[lecture]

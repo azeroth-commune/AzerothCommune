@@ -46,8 +46,6 @@ end)
 -- flèches et Entrée, clic, Entrée sans suggestion (TrouverObjet : un ID), objet déposé, quantité lue dans le champ qty.
 test("barre de recherche du socle : suggestion choisie au clavier ou au clic, un ID, un objet déposé", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("objets"))
-    assertTrue(lib:Souscrire("base des recettes"))
     local f = lib.Fenetre("AzerothCommuneTestRecherche", "Recherche", 400, 300)
     f:Show()
     local qty = CreateFrame("EditBox", nil, f, "InputBoxTemplate")

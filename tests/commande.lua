@@ -23,24 +23,22 @@ test("/ac : le résumé de la base", function()
 end)
 
 test("/ac souscriptions : chaque type, souscrit ou non", function()
-    AzerothCommune:Souscrire("inventaires")
+    AzerothCommune.Inventaire() -- la question souscrit aux inventaires
     local dit = dire("souscriptions")
-    for nom in pairs(AzerothCommune.types) do assertTrue(dit:find(nom, 1, true) ~= nil, nom .. " dans : " .. dit) end
+    for nom in pairs(AzerothCommuneTest.ns.rangement) do assertTrue(dit:find(nom, 1, true) ~= nil, nom .. " dans : " .. dit) end
     assertTrue(dit:find("inventaires : souscrit le", 1, true) ~= nil, dit)
 end)
 
 -- #41 : la souscription n'est tenue qu'à un endroit, la base (AzerothCommuneDB.souscriptions, avec sa date).
-test("une souscription d'un add-on : relevée et dans /ac souscriptions, sans état en double", function()
+test("une question d'un add-on : souscrit, relevé et dans /ac souscriptions, sans état en double", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("réputations"))
+    lib.Inventaire()
     assertNil(lib.souscriptions)
-    assertType("number", AzerothCommuneDB.souscriptions["réputations"])
+    assertType("number", AzerothCommuneDB.souscriptions.inventaires)
     dire("") -- /ac : relevé tout de suite
-    local d = lib:Lire("réputations")
-    assertNotNil(d, "réputations relevées")
-    assertType("table", d.persos[UnitGUID("player")])
+    assertType("table", AzerothCommuneDB.chars[UnitGUID("player")].character)
     local dit = dire("souscriptions")
-    assertTrue(dit:find("réputations : souscrit le " .. date("%Y-%m-%d") .. ", relevé (données gardées)", 1, true) ~= nil, dit)
+    assertTrue(dit:find("inventaires : souscrit le " .. date("%Y-%m-%d") .. ", relevé (données gardées)", 1, true) ~= nil, dit)
 end)
 
 test("/ac export sans clé : la liste des clés dans le chat", function()

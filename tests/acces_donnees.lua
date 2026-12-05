@@ -1,39 +1,37 @@
 -- Tests d'intégration dans wow-ui-sim (tools/sim.sh test AzerothCommune) : le socle chargé dans l'interface Forever
--- simulée, son API publique par le global AzerothCommune.
--- L'API publique, sous les noms de l'ancienne lib ; ni LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
-local API = { "Lire", "Souscrire", "QuandReleve", "Signaler", "Personnage", "Destinataire", "Royaume", "MaisonHV", "Faction",
-    "Build", "Sondes", "RelancerSondes", "DeclarerSonde", "Sonder", "Conteneurs", "EstSac", "EstBanque", "Fusionner",
-    "PrixAchat", "PrixMarchands", "Fenetre", "Tableau", "TrierLignes", "Argent", "ArgentCourt", "ArgentSigne", "NomObjet",
-    "RetenirObjet", "TrouverObjet", "ChercherObjets", "Capturer", "BoutonCapture", "Exporter", "JsonSur", "Regrouper", "Exports",
-    "MaitresDuMetier", "Ecarts", "RechercheObjets", "RecevoirObjet", "QuandAchatHV", "QuandLettreEnvoyee" }
+-- simulée, son API publique par le global AzerothCommune (la liste exacte : l'en-tête d'AzerothCommune.lua, #129).
+-- Ni LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
+local API = { "Inventaire", "Metiers", "QuiSaitFabriquer", "Cours", "EtatHV", "PrixAchat", "Depot", "Personnage", "Personnages",
+    "MonPersonnage", "Objet", "NomObjet", "TrouverObjet", "ChercherObjets", "BaseDesRecettes", "BaseDesQuetes", "MaitresDuMetier",
+    "QuandChange", "QuandAchatHV", "QuandLettreEnvoyee", "Royaume", "Faction", "Destinataire", "Conteneurs", "EstSac", "Fenetre",
+    "Tableau", "Argent", "ArgentCourt", "ArgentSigne", "RechercheObjets", "RecevoirObjet", "Arbre", "PlacerArbre", "Regrouper",
+    "Exports", "Capturer", "BoutonCapture", "Exporter", "PagesExport", "GrilleExport", "Sondes", "RelancerSondes", "Ecarts",
+    "Suivre", "PVDuFamilier" }
+-- Retirés (#129) : l'accès d'avant les questions, et les noms qu'aucun add-on n'appelle (rangés dans l'espace privé du socle).
+local RETIRES = { "Lire", "Souscrire", "PrixMarchands", "QuandReleve", "RetenirObjet", "types", "provenances", "Signaler",
+    "MaisonHV", "Build", "DeclarerSonde", "Sonder", "EstBanque", "Fusionner", "TrierLignes", "JsonSur", "NePlusSuivre",
+    "ScanHVEnAttente", "fournisseurs", "ChampsARelever", "LireParFournisseurs", "ReleverRecettes", "RangerRecettes",
+    "ReleverRecettesSansFenetre" }
 
-test("le global AzerothCommune porte l'API publique ; plus de LibCommune ni de GameDataAPI", function()
+test("le global AzerothCommune porte l'interface, rien de retiré ; plus de LibCommune ni de GameDataAPI", function()
     assertType("table", AzerothCommune)
-    for _, nom in ipairs(API) do assertType("function", AzerothCommune[nom]) end
+    for _, nom in ipairs(API) do assertType("function", AzerothCommune[nom], nom) end
+    for _, nom in ipairs(RETIRES) do assertNil(AzerothCommune[nom], nom) end
+    assertType("table", AzerothCommune.regroupes)
     assertNil(GameDataAPI)
     assertNil(LibStub and LibStub("LibCommune-1.0", true))
     assertNil(AzerothCommune.versions)
     assertNil(AzerothCommune.listeSondes)
 end)
 
-test("type inconnu : indisponible avec raison", function()
-    local lib = AzerothCommune
-    local data, raison = lib:Lire("pas un type")
-    assertNil(data)
-    assertEquals("type inconnu", raison)
-end)
-
-test("recettes connues : données ou raison connue", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("recettes connues"))
-    local data, raison = lib:Lire("recettes connues", "tous")
-    if data then
-        assertType("table", data.recettes)
-        local n = 0 for _ in pairs(data.persos) do n = n + 1 end
-        print("recettes connues : " .. n .. " personnage(s) lus dans la base")
+test("métiers du connecté : relevés, ou nil sans relevé", function()
+    local m = AzerothCommune.Metiers()
+    if m then
+        local n = 0
+        for nom, x in pairs(m) do n = n + 1; assertType("string", nom); if x.connues then assertType("table", x.connues) end end
+        print("métiers du connecté : " .. n)
     else
-        assertEquals("pas encore relevé", raison)
-        print("recettes connues indisponibles : " .. raison)
+        print("métiers du connecté : pas encore relevés")
     end
 end)
 
@@ -41,13 +39,12 @@ test("recettes connues sans fenêtre : l'API de Forever est là et le relevé to
     assertType("function", IsPlayerSpell)
     assertType("function", GetProfessions)
     assertType("function", GetProfessionInfo)
-    local lib = AzerothCommune
     local metiers, fini = {}, false
     -- sans métier, aucune recette candidate : le relevé finit tout de suite
-    local ok = lib:ReleverRecettesSansFenetre(metiers, {}, function() fini = true end)
+    local ok = AzerothCommuneTest.ns.releverRecettesSansFenetre(metiers, {}, function() fini = true end)
     assertTrue(ok)
     if next({ GetProfessions() }) == nil then assertTrue(fini) end
-    assertNil(lib.RemettreRecettes) -- plus de remise par un add-on (#48)
+    assertNil(AzerothCommune.RemettreRecettes) -- plus de remise par un add-on (#48)
 end)
 
 -- #48, #54 : la réserve extraite du client (RecettesReserve.lua, générée, hors du repo : à copier dans un worktree) est
@@ -56,12 +53,9 @@ end)
 local SOURCES = { ["d'emblée"] = true, ["maître"] = true, ["patron vendu"] = true, ["retirée"] = true, inconnue = true }
 local COMPETENCES = { ["règle"] = true, incertaine = true, patron = true, ["extrait du client"] = true, ["relevé direct"] = true }
 test("base des recettes : la réserve du socle chargée, chaque recette avec sa provenance", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
     assertNil(HandshakeClassicRecipes)
-    local data, lot = lib:Lire("base des recettes")
+    local data = AzerothCommune.BaseDesRecettes()
     assertNotNil(data, "base des recettes vide (RecettesReserve.lua présent ?)")
-    assertType("table", lot)
     local reserve, vues = 0, 0
     for _, r in pairs(data) do
         if r.provenance == "extrait du client" then
@@ -100,9 +94,7 @@ end)
 -- #64 : source, compétence pour l'apprendre, prix du patron et temps de recharge, sur les exemples vérifiés de l'issue ;
 -- les enchantements d'objet entrent dans la réserve, sans objet produit.
 test("base des recettes : source, compétence, patron et recharge de chaque recette", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
-    local data = lib:Lire("base des recettes")
+    local data = AzerothCommune.BaseDesRecettes()
     local rouleau, robe, lunaire = data[18401], data[18406], data[18560]
     assertEquals("maître", rouleau.source) -- Rouleau d'étoffe runique
     assertTrue(rouleau.level <= 210, "compétence du rouleau : " .. rouleau.level)
@@ -123,9 +115,7 @@ end)
 -- #81 : la compétence pour l'apprendre par la règle du décalage, rang Classic − (jaune Classic − jaune Forever) ; Fabrikao
 -- « incertaine » pour une recette ajoutée par Forever ; le patron du client pour une recette de patron (Maitrise#15).
 test("base des recettes : la compétence pour l'apprendre et sa provenance", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
-    local data = lib:Lire("base des recettes")
+    local data = AzerothCommune.BaseDesRecettes()
     local ceinture = data[2666] -- Ceinture runique en cuivre : 70 − (110 − 85), confirmé par le relevé de l'atelier (#83)
     assertEquals(45, ceinture.level)
     assertEquals("règle", data[2331].level_provenance) -- Potion de mana mineure : jamais vue chez un maître de l'atelier
@@ -137,9 +127,7 @@ end)
 -- #83 : les relevés directs de l'atelier dans la réserve. Pantalon en anneaux de cuivre : la règle dit 1, Bengus Deepforge
 -- enseigne à 15 ; Ardeur de palourde géante : Kelsey Yance (2664), dont Fabrikao ignore le prix, le vend 50 pa.
 test("base des recettes : les relevés directs de l'atelier (maîtres et marchands visités)", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
-    local data, lot = lib:Lire("base des recettes")
+    local data = AzerothCommune.BaseDesRecettes()
     local pantalon = data[2662]
     assertEquals(15, pantalon.level)
     assertEquals("relevé direct", pantalon.level_provenance)
@@ -152,17 +140,13 @@ test("base des recettes : les relevés directs de l'atelier (maîtres et marchan
     for _, m in ipairs(data[7213].marchands) do if m.pnj == 2664 then yance = m end end
     assertNotNil(yance, "Kelsey Yance parmi les marchands du patron")
     assertEquals(5000, yance.prix)
-    assertType("string", lot.marchands.releves)
+    assertType("string", select(2, AzerothCommune.MaitresDuMetier("Forge")).releves) -- le lot des marchands et des maîtres
 end)
 
 -- #80 : les marchands des patrons (Fabrikao, source externe), avec leur position et leur prix, et la position des maîtres.
 test("base des recettes : le marchand de chaque patron vendu, sa position ; les maîtres d'un métier", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
-    local data, lot = lib:Lire("base des recettes")
-    assertEquals("source externe", lot.marchands.provenance)
-    assertEquals("Fabrikao", lot.marchands.source)
-    assertType("string", lot.marchands.date)
+    local data = lib.BaseDesRecettes()
     local n = 0
     for _, r in pairs(data) do
         if r.marchands then
@@ -190,6 +174,8 @@ test("base des recettes : le marchand de chaque patron vendu, sa position ; les 
     assertEquals("inconnue", data[18458].source)
     local forge, lotF = lib.MaitresDuMetier("Forge")
     assertEquals("source externe", lotF.provenance)
+    assertEquals("Fabrikao", lotF.source)
+    assertType("string", lotF.date)
     assertTrue(#forge > 10, "maîtres de la Forge : " .. #forge)
     local places = 0
     for _, m in ipairs(forge) do
@@ -205,8 +191,6 @@ end)
 -- #49 : la recherche d'objets de la suite, parmi les objets vus et les objets fabriqués de la base des recettes.
 test("recherche d'objets : objets fabriqués de la base des recettes, sans doublon, en nombre limité", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("objets"))
-    assertTrue(lib:Souscrire("base des recettes"))
     local trouves = lib.ChercherObjets("bronze")
     assertEquals(8, #trouves)
     local vus = {}
@@ -223,32 +207,27 @@ test("recherche d'objets : objets fabriqués de la base des recettes, sans doubl
     assertEquals(0, #lib.ChercherObjets("b"))
 end)
 
-test("catalogue : chaque type se lit dans la base, ou pas encore relevé", function()
-    local lib = AzerothCommune
-    for nom, t in pairs(lib.types) do
-        local data, raison = lib:Lire(nom, "tous")
-        if not data then assertEquals("pas encore relevé", raison) end
+test("chaque type de données a son accesseur privé, qui se lit sans erreur", function()
+    local ns = AzerothCommuneTest.ns
+    for nom in pairs(ns.rangement) do
+        assertType("function", ns.lire[nom], nom)
+        local data, l = ns.lire[nom]()
+        if data and data.persos then assertType("table", l.persos, nom) end -- par personnage : un lot par personnage
     end
 end)
 
-test("souscription retenue par la base avec sa date, pour tout le joueur", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("marchands"))
+test("une question souscrit à ses types, retenus par la base avec leur date, pour tout le joueur", function()
+    AzerothCommune.PrixAchat(2772, 1)
     assertType("number", AzerothCommuneDB.souscriptions.marchands)
+    assertType("number", AzerothCommuneDB.souscriptions["cours de l'HV"])
 end)
 
-test("provenance : chaque type lu rend son lot, au build du client simulé", function()
+test("provenance : les lots au build du client simulé", function()
     assertType("function", GetBuildInfo)
     local version, build = GetBuildInfo()
     assertType("string", version)
     assertNotNil(tonumber(build))
     assertType("table", AzerothCommuneDB.lots) -- lots vérifiés au chargement de la base
-    local lib = AzerothCommune
-    for nom, t in pairs(lib.types) do
-        local data, l = lib:Lire(nom, "tous")
-        if data and not t.parPerso then assertType("table", l) end
-        if data and t.parPerso then assertType("table", l.persos) end
-    end
 end)
 
 test("sacs lus à l'instant : l'API des conteneurs de Forever est là", function()
@@ -269,19 +248,19 @@ test("sacs lus à l'instant : l'API des conteneurs de Forever est là", function
     end
 end)
 
-test("signal « type relevé à nouveau » : les rappels appelés, sans crochet (le scan de l'HV lui-même : check.lua)", function()
+test("signal « type relevé à nouveau » : les rappels de QuandChange appelés, sans crochet (le scan de l'HV lui-même : check.lua)", function()
     local lib = AzerothCommune
-    local _, raison = lib:QuandReleve("pas un type", print)
-    assertEquals("type inconnu", raison)
+    local _, raison = lib.QuandChange("pas une question", print)
+    assertEquals("pas de rappel pour cette question", raison)
     local recus, actif = {}, true
-    local function rappel(t) if actif then recus[#recus + 1] = t end end -- les rappels sont privés (#45) : il se tait
-    assertTrue(lib:QuandReleve("cours de l'HV", rappel))
+    local function rappel(q) if actif then recus[#recus + 1] = q end end -- les rappels sont privés (#45) : il se tait
+    assertTrue(lib.QuandChange("Cours", rappel))
     assertNil(lib.AccrocherGameData)
     assertNil(lib.rappels)
-    lib:Signaler("cours de l'HV")
+    AzerothCommuneTest.ns.signalerReleve("cours de l'HV")
     actif = false
     assertEquals(1, #recus)
-    assertEquals("cours de l'HV", recus[1])
+    assertEquals("Cours", recus[1])
 end)
 
 test("personnage connecté : GUID et nom, plus d'adresse ; chuchoté par son nom complet", function()
@@ -295,45 +274,37 @@ test("personnage connecté : GUID et nom, plus d'adresse ; chuchoté par son nom
     print("personnage : " .. p.guid .. " / " .. p.nom)
 end)
 
-test("lire par GUID : persos rangé par GUID", function()
+test("personnages par GUID, le connecté d'abord ; son inventaire par son GUID", function()
     local lib = AzerothCommune
-    local data = lib:Lire("inventaires", "tous")
-    if not data then lib:Souscrire("inventaires"); SlashCmdList.AZEROTHCOMMUNE("") data = lib:Lire("inventaires", "tous") end -- /ac : relevé tout de suite
-    assertNotNil(data, "inventaires relevés par la base")
-    local n = 0
-    for cle in pairs(data.persos) do n = n + 1; assertTrue(cle:find("^Player%-") ~= nil, "clé " .. cle) end
-    assertTrue(n > 0, "au moins le personnage connecté")
-    local moi = lib:Lire("inventaires", UnitGUID("player"))
-    assertNotNil(moi and moi.persos[UnitGUID("player")], "lu par son GUID")
-    assertEquals(lib.Personnage().nom, moi.persos[UnitGUID("player")].character.name)
+    assertType("table", lib.Inventaire(UnitGUID("player"))) -- souscrit aux inventaires
+    SlashCmdList.AZEROTHCOMMUNE("") -- /ac : la fiche relevée tout de suite
+    local ps = lib.Personnages()
+    assertTrue(#ps > 0, "au moins le personnage connecté")
+    assertEquals(UnitGUID("player"), ps[1].guid)
+    for _, p in ipairs(ps) do assertTrue(p.guid:find("^Player%-") ~= nil, "GUID " .. tostring(p.guid)) end
+    assertEquals(lib.Personnage().nom, AzerothCommuneDB.chars[UnitGUID("player")].character.name)
 end)
 
-test("prix d'achat exposé par la lib : un coût ou rien, sans erreur", function()
-    local lib = AzerothCommune
-    assertType("function", lib.PrixAchat)
-    assertType("table", lib:PrixMarchands())
-    local c, src = lib:PrixAchat(2772, 5)
+test("prix d'achat : un coût ou rien, sans erreur", function()
+    local c, src = AzerothCommune.PrixAchat(2772, 5)
     if c then assertType("number", c); assertTrue(src == "marchand" or src == "HV") end
-    assertEquals(300, (lib:PrixAchat(1, 3, { [1] = { min = 100 } }, {})))
 end)
 
--- #69 : un gain de compétence (SKILL_LINES_CHANGED) relit tout de suite les métiers et le signale (QuandReleve).
+-- #69 : un gain de compétence (SKILL_LINES_CHANGED) relit tout de suite les métiers et le signale (QuandChange).
 test("gain de compétence : les métiers relus aussitôt et signalés", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("métiers et compétences"))
     local recus = 0
-    assertTrue(lib:QuandReleve("métiers et compétences", function() recus = recus + 1 end))
+    assertTrue(lib.QuandChange("Metiers", function() recus = recus + 1 end))
+    local function fiche() return AzerothCommuneTest.ns.lire["métiers et compétences"]().persos[UnitGUID("player")] end
     local gp, gpi = GetProfessions, GetProfessionInfo
     GetProfessions = function() return 1 end
     GetProfessionInfo = function() return "Forge", "icône", 42, 75 end
     local ok, err = pcall(function()
         FireEvent("SKILL_LINES_CHANGED")
         assertEquals(1, recus)
-        local d = lib:Lire("métiers et compétences", UnitGUID("player"))
-        local _, fiche = next(d and d.persos or {})
-        assertNotNil(fiche, "fiche du perso")
-        assertEquals("Forge", fiche.professions[1].name)
-        assertEquals(42, fiche.professions[1].rank)
+        assertNotNil(fiche(), "fiche du perso")
+        assertEquals("Forge", fiche().professions[1].name)
+        assertEquals(42, fiche().professions[1].rank)
         -- En combat aussi (un bandage, un dépeçage, une récolte font monter un métier).
         local icl = InCombatLockdown
         InCombatLockdown = function() return true end
@@ -346,8 +317,7 @@ test("gain de compétence : les métiers relus aussitôt et signalés", function
         GetProfessions = function() return nil, nil, nil, nil, nil end
         FireEvent("SKILL_LINES_CHANGED")
         assertEquals(2, recus, "liste vide : pas de signal")
-        _, fiche = next(lib:Lire("métiers et compétences", UnitGUID("player")).persos)
-        assertEquals(43, fiche.professions[1].rank, "liste vide : la fiche reste")
+        assertEquals(43, fiche().professions[1].rank, "liste vide : la fiche reste")
     end)
     GetProfessions, GetProfessionInfo = gp, gpi
     assert(ok, err)
@@ -355,9 +325,7 @@ end)
 
 -- #70, #71 : la réserve porte le temps d'incantation et les outils demandés, extraits du client.
 test("base des recettes : temps d'incantation et outils demandés (Ceinture runique en cuivre : 8 s, marteau de forgeron)", function()
-    local lib = AzerothCommune
-    assertTrue(lib:Souscrire("base des recettes"))
-    local r = lib:Lire("base des recettes")[2666]
+    local r = AzerothCommune.BaseDesRecettes()[2666]
     assertNotNil(r, "Ceinture runique en cuivre")
     assertEquals(8, r.cast)
     assertNotNil(r.outils, "outils")

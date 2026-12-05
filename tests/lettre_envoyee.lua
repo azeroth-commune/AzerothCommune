@@ -6,7 +6,7 @@ local ALT = "Player-" .. lib.Royaume() .. "-0000A17A" -- un autre de mes personn
 local ID = 2589
 local recus = {}
 lib:QuandLettreEnvoyee(function(...) recus[#recus + 1] = { ... } end)
-lib:Souscrire("inventaires")
+lib.Inventaire() -- la question souscrit aux inventaires : le courrier relevé s'en complète
 AzerothCommuneDB.chars[ALT] = { nom = "Durgan Bourselourde", errors = {}, lots = {} }
 
 local function courrier() return AzerothCommuneDB.chars[ALT].mail or {} end
@@ -66,11 +66,11 @@ test("une lettre sans or : money = 0 ; contre-remboursement gardé à part", fun
     assertEquals(0, l.money); assertEquals(2500, l.cod)
 end)
 
-test("lue par AC:Lire(« inventaires ») dans le courrier du destinataire", function()
-    local d = lib:Lire("inventaires", ALT)
-    local fiche = d and d.persos[ALT]
-    assertNotNil(fiche)
-    assertEquals(#courrier(), #fiche.mail)
+test("lue par AC.Inventaire dans le courrier du destinataire", function()
+    local n = 0
+    for _, m in ipairs(courrier()) do for _, it in ipairs(m.items or {}) do if it.id == ID then n = n + it.count end end end
+    assertTrue(n > 0)
+    assertEquals(n, lib.Inventaire(ALT)[ID].courrier)
 end)
 
 test("« Prénom Nom » et « Prénom-Royaume » désignent aussi mon personnage", function()

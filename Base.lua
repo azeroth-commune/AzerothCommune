@@ -1,12 +1,13 @@
 -- Azeroth Commune, la base (l'ex-GameData) : les données relevées du jeu, scannées en jouant, écrites dans les
 -- SavedVariables (WTF/Account/<COMPTE>/SavedVariables/AzerothCommune.lua, au /reload ou à la déconnexion). Privée : les
--- add-ons la lisent par AzerothCommune:Lire, jamais ses tables.
+-- add-ons la lisent par les questions du socle (Questions.lua), jamais ses tables.
 --   AzerothCommuneDB.chars[GUID]      : chaque perso, sous son GUID (UnitGUID, LibCommune#19), avec son nom
 --                                       (« Prénom Nom ») ; fiche, équipement, sacs, banque, courrier, monnaies,
---                                       réputations, métiers, compétences, recettes connues, quêtes.
+--                                       métiers, compétences, recettes connues.
 --   AzerothCommuneDB.recipes / trainers / vendors / ecarts, AzerothCommuneMarket : voir Commerce.lua.
---   AzerothCommuneDB.addons           : les add-ons installés (titre, version, auteur, dépendances, état).
 --   AzerothCommuneItems.items[itemID] : tous les objets du jeu.
+-- Les types sans lecteur (réputations, quêtes terminées, prix des vols, add-ons installés) ne sont plus relevés (#129) : leurs
+-- données d'avant sont effacées au chargement.
 -- Un perso n'est lisible que connecté : chaque perso apparaît après une connexion. La banque, le courrier
 -- et les recettes ne se lisent que fenêtre ouverte : ouvre-les une fois par perso.
 -- Chaque lecture tourne sous pcall : une API absente sur ce client devient une ligne dans `errors`.
@@ -20,10 +21,9 @@ local lib = AzerothCommune -- personnage, royaume, faction, sacs : relevés et s
 
 local function now() return date("%Y-%m-%d %H:%M:%S") end
 
--- Le lot d'un relevé fait maintenant, par le socle en jeu.
-local function build() return tonumber((select(2, GetBuildInfo()))) end
+-- Le lot d'un relevé fait maintenant, par le socle en jeu (ns.build : le build du client, sondé, AzerothCommune.lua).
 local function lot()
-  return { provenance = "relevé direct", build = build(), version = (GetBuildInfo()), date = now() }
+  return { provenance = "relevé direct", build = ns.build(), version = (GetBuildInfo()), date = now() }
 end
 -- Note un relevé dans le lot nom de lots (AzerothCommuneDB.lots par défaut). entier : le relevé remplace tout le lot ; sinon il
 -- n'en remplace qu'une partie (un marchand, un objet…) et un lot figé sous un autre build reste peut-être périmé, avec sa
@@ -35,10 +35,7 @@ local function noterLot(nom, entier, lots)
   if l and not l.perime then l.date = now() return end -- ponytail: un lot de la base est toujours un relevé direct
   lots[nom] = lot()
 end
-ns.build, ns.lot, ns.noterLot = build, lot, noterLot
-
--- Sacs et banque : lus par AzerothCommune.Conteneurs (avec les liens), seule lecture des sacs des add-ons.
-local function containers(filtre) return lib.Conteneurs(lib[filtre]) end
+ns.lot, ns.noterLot = lot, noterLot
 
 -- Lisible à tout moment hors combat : à la connexion, puis toutes les 60 s.
 local scan = {}
@@ -62,34 +59,15 @@ function scan.equipped() -- 0 = munitions, 1-19 = équipement
   return t
 end
 
-function scan.bags() return containers("EstSac") end
+function scan.bags() return lib.Conteneurs(lib.EstSac) end -- sacs et banque : la seule lecture des sacs, avec les liens
 
--- ponytail: monnaies, réputations et recettes repliées sous un en-tête ne sont pas lues (les déplier
+-- ponytail: monnaies et recettes repliées sous un en-tête ne sont pas lues (les déplier
 -- toucherait à l'interface du joueur) ; déplie-les une fois si une ligne manque.
 function scan.currencies()
   local t = {}
   for i = 1, C_CurrencyInfo.GetCurrencyListSize() do
     local c = C_CurrencyInfo.GetCurrencyListInfo(i)
     if c and not c.isHeader then t[#t + 1] = { name = c.name, quantity = c.quantity, max = c.maxQuantity, icon = c.iconFileID } end
-  end
-  return t
-end
-
-function scan.reputations()
-  local t = {}
-  if C_Reputation and C_Reputation.GetNumFactions then
-    for i = 1, C_Reputation.GetNumFactions() do
-      local f = C_Reputation.GetFactionDataByIndex(i)
-      if f and f.name then
-        t[#t + 1] = { id = f.factionID, name = f.name, header = f.isHeader or nil, standing = f.reaction,
-          value = f.currentStanding, min = f.currentReactionThreshold, max = f.nextReactionThreshold }
-      end
-    end
-  else
-    for i = 1, GetNumFactions() do
-      local name, _, standing, low, high, value, _, _, isHeader, _, _, _, _, id = GetFactionInfo(i)
-      if name then t[#t + 1] = { id = id, name = name, header = isHeader or nil, standing = standing, value = value, min = low, max = high } end
-    end
   end
   return t
 end
@@ -117,12 +95,10 @@ function scan.skills() -- compétences façon vanilla : armes, défense, langues
   return t
 end
 
-function scan.quests_done() return C_QuestLog.GetAllCompletedQuestIDs() end
-
 -- Lisibles seulement fenêtre ouverte : lancées par les événements plus bas.
 local window = {}
 
-function window.bank() return containers("EstBanque") end
+function window.bank() return lib.Conteneurs(ns.estBanque) end
 
 function window.mail()
   local t = {}
@@ -143,11 +119,12 @@ function window.mail()
   return t
 end
 
--- La fiche du perso connecté, sous son GUID, avec son nom à jour (un renommage le change, pas le GUID).
+-- La fiche du perso connecté, sous son GUID, avec son nom, son niveau et sa faction à jour (un renommage change le nom, pas
+-- le GUID), écrits sans souscription : AzerothCommune.Personnage les lit pour un autre perso du joueur (#128).
 local function char()
   local p = lib.Personnage()
   local c = AzerothCommuneDB.chars[p.guid] or { errors = {}, lots = {} }
-  AzerothCommuneDB.chars[p.guid], c.nom = c, p.nom
+  AzerothCommuneDB.chars[p.guid], c.nom, c.niveau, c.faction = c, p.nom, p.niveau, p.faction
   return c
 end
 
@@ -164,27 +141,12 @@ end
 
 ns.now, ns.char, ns.run = now, char, run
 
-local function scanAddons()
-  if not ns.souscrit("add-ons installés") then return end
-  local t = {}
-  for i = 1, C_AddOns.GetNumAddOns() do
-    local name, title, notes, _, reason = C_AddOns.GetAddOnInfo(i)
-    t[name] = {
-      title = title, notes = notes, reason = reason, loaded = C_AddOns.IsAddOnLoaded(i),
-      version = C_AddOns.GetAddOnMetadata(i, "Version"), author = C_AddOns.GetAddOnMetadata(i, "Author"),
-      dependencies = { C_AddOns.GetAddOnDependencies(i) },
-    }
-  end
-  AzerothCommuneDB.addons, AzerothCommuneDB.addons_scanned = t, now()
-  noterLot("add-ons installés", true)
-end
-
 local function scanAll()
   if InCombatLockdown() then return end
   for name, fn in pairs(scan) do run(name, fn) end
 end
 
--- Gain de compétence (SKILL_LINES_CHANGED, #69) : les métiers relus tout de suite, puis signalés (QuandReleve), en combat
+-- Gain de compétence (SKILL_LINES_CHANGED, #69) : les métiers relus tout de suite, puis signalés (QuandChange), en combat
 -- aussi (un bandage, un dépeçage, une récolte y font monter un métier ; deux petites listes à relire). Pas avant la
 -- connexion ni pendant un chargement, où le jeu rend une liste de métiers vide : rien n'est écrasé, le relevé des 60 s suit.
 -- ponytail: un événement par gain, parfois plusieurs (et jusqu'à 30 quand un add-on déplie les en-têtes) : relu à chaque fois.
@@ -193,7 +155,7 @@ local function metiersChanges()
   if not connecte or not next({ GetProfessions() }) then return end
   run("professions", scan.professions)
   run("skills", scan.skills)
-  lib:Signaler("métiers et compétences")
+  ns.signalerReleve("métiers et compétences")
 end
 ns.metiersChanges = metiersChanges
 
@@ -304,6 +266,16 @@ local function setItemScan(on)
   end
 end
 
+-- Les relevés sans contexte (rien à ouvrir : fiche, sacs, équipement, monnaies, métiers…), refaits aussitôt qu'une question
+-- souscrit pour la première fois à un de leurs types (AzerothCommune.lua, ns.poser, #128) : l'add-on qui vient d'être installé
+-- n'attend pas la connexion suivante. Commerce.lua y ajoute les recettes connues sans fenêtre. Avant la connexion : rien,
+-- celui de la connexion suit. Chacun ne relève que les types souscrits.
+ns.relevesSansContexte = { function() scanAll(); setItemScan(AzerothCommuneDB.item_scan) end }
+function ns.releverSansContexte()
+  if not connecte then return end
+  for _, fn in ipairs(ns.relevesSansContexte) do pcall(fn) end
+end
+
 f:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "ADDON_LOADED" then
     if a1 ~= "AzerothCommune" then return end
@@ -312,12 +284,24 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
     AzerothCommuneMarket = AzerothCommuneMarket or {}
     if AzerothCommuneDB.item_scan == nil then AzerothCommuneDB.item_scan = true end
     AzerothCommuneItems = AzerothCommuneItems or {}
+    -- Les types retirés (#129), sans lecteur : leurs données d'avant effacées (sinon gardées pour rien, sans /ac effacer).
+    AzerothCommuneDB.taxi, AzerothCommuneDB.addons, AzerothCommuneDB.addons_scanned = nil, nil, nil
+    AzerothCommuneDB.errors.taxi = nil -- la dernière erreur du relevé des prix des vols (safe("taxi"), Commerce.lua)
+    for _, t in ipairs({ "réputations", "quêtes terminées", "prix des vols", "add-ons installés" }) do
+      AzerothCommuneDB.lots[t] = nil
+      if AzerothCommuneDB.souscriptions then AzerothCommuneDB.souscriptions[t] = nil end
+    end
+    for _, c in pairs(AzerothCommuneDB.chars) do
+      c.reputations, c.quests_done = nil, nil
+      if c.lots then c.lots.reputations, c.lots.quests_done = nil, nil end
+      if c.errors then c.errors.reputations, c.errors.quests_done = nil, nil end
+    end
     itemsReady()
     ns.verifierLots()
   elseif event == "PLAYER_LOGIN" then
     connecte = true
     char() -- la fiche du perso connecté, reprise tout de suite sous son GUID
-    C_Timer.After(5, function() scanAll(); pcall(scanAddons) end)
+    C_Timer.After(5, scanAll)
     C_Timer.NewTicker(60, scanAll)
     setItemScan(AzerothCommuneDB.item_scan)
   elseif event == "PLAYER_ENTERING_WORLD" then
@@ -343,7 +327,7 @@ end)
 -- HV en lignes compactes (65 pages en JSON complet avec l'historique, le 18/11/2026) : le dernier scan de ton HV,
 -- une ligne par objet « id,min,quantité,enchères,prix:qté prix:qté prix:qté » (3 premiers paliers).
 local function exportHV()
-  local h = lib.MaisonHV()
+  local h = ns.maisonHV()
   local m = AzerothCommuneMarket[h]
   if not m then return { hv = h, absent = true } end
   local lines = {}
@@ -356,7 +340,7 @@ local function exportHV()
   return { hv = h, scanned = m.scanned, auctions = m.auctions, format = "id,min,qty,auctions,tiers", items = table.concat(lines, "\n") }
 end
 ns.exportsSocle = {
-  { cle = "perso", libelle = "Mon perso", description = "fiche, sacs, banque, courrier, équipement, monnaies, réputations, métiers, quêtes",
+  { cle = "perso", libelle = "Mon perso", description = "fiche, sacs, banque, courrier, équipement, monnaies, métiers",
     donnees = function() scanAll() return { [lib.Personnage().guid] = char() } end },
   { cle = "persos", libelle = "Tous mes persos", description = "la même chose pour chaque perso déjà connecté",
     donnees = function() scanAll() return AzerothCommuneDB.chars end },
@@ -368,8 +352,6 @@ ns.exportsSocle = {
     donnees = function() return AzerothCommuneDB.trainers end },
   { cle = "hv", libelle = "Hôtel des ventes", description = "le dernier scan : prix le plus bas, quantité, 3 premiers paliers",
     donnees = exportHV },
-  { cle = "addons", libelle = "Add-ons", description = "les add-ons installés : version, auteur, dépendances",
-    donnees = function() return AzerothCommuneDB.addons end },
   { cle = "erreurs", libelle = "Diagnostic", description = "erreurs de scan et derniers événements vus",
     donnees = function() return { base = AzerothCommuneDB.errors, perso = char().errors, events = AzerothCommuneDB.events } end },
 }
@@ -408,7 +390,7 @@ SlashCmdList.AZEROTHCOMMUNE = function(msg)
     setItemScan(not AzerothCommuneDB.item_scan)
     return print("Azeroth Commune : scan des objets " .. (AzerothCommuneDB.item_scan and "en marche." or "en pause."))
   end
-  scanAll(); pcall(scanAddons)
+  scanAll()
   local chars, total, named, unknown = 0, 0, 0, 0
   for _ in pairs(AzerothCommuneDB.chars) do chars = chars + 1 end
   for _, it in pairs(AzerothCommuneItems.items) do

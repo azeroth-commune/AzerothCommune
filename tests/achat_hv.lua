@@ -4,11 +4,10 @@ local lib = AzerothCommune
 local ID_MARCHANDISE, ID_UNITE = 2589, 4306
 local recus = {}
 lib:QuandAchatHV(function(...) recus[#recus + 1] = { ... } end)
-lib:Souscrire("inventaires")
+lib.Inventaire() -- la question souscrit aux inventaires : le courrier relevé s'en complète
 
 local function courrier()
-    local d = lib:Lire("inventaires", UnitGUID("player"))
-    local fiche = d and d.persos[UnitGUID("player")]
+    local fiche = AzerothCommuneDB.chars[UnitGUID("player")]
     return fiche and fiche.mail or {}
 end
 local function quantite(id)

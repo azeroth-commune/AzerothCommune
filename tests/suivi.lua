@@ -75,7 +75,7 @@ test("portée, natif présent : tir tout de suite, mêlée à l'événement du s
         assertEquals("mêlée", recu[2])
         FireEvent("PLAYER_SWING_RANGE_UPDATE", MELEE, true, true)
         assertEquals(2, #recu, "même portée : pas de rappel")
-        assertTrue(AC:NePlusSuivre("portée", fn))
+        assertTrue(AzerothCommuneTest.ns.nePlusSuivre("portée", fn))
         r.natif = { [TIR] = true, [MELEE] = false }
         FireEvent("PLAYER_SWING_RANGE_UPDATE", TIR, true, true)
         assertEquals(2, #recu, "plus suivi : plus rappelé")
@@ -92,7 +92,7 @@ test("portée, natif présent, ni tir ni mêlée : zone morte à moins de 28 m, 
         r.suivre = false
         FireEvent("PLAYER_SWING_RANGE_UPDATE", TIR, false, true)
         assertEquals("trop loin", recu[2])
-        AC:NePlusSuivre("portée", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
     end)
 end)
 
@@ -101,7 +101,7 @@ local function porteeAvec(r)
     local recu, fn = suiveur()
     avec(jeu(r), function()
         assertTrue(AzerothCommune:Suivre("portée", fn))
-        AzerothCommune:NePlusSuivre("portée", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
     end)
     assertEquals(1, #recu, "rappelé une fois, tout de suite, même pour nil")
     if recu[1] ~= "nil" then return recu[1] end
@@ -130,7 +130,7 @@ test("portée en combat : CheckInteractDistance seulement sur une cible attaquab
         local recu, fn = suiveur()
         avec(j, function()
             assertTrue(AzerothCommune:Suivre("portée", fn))
-            AzerothCommune:NePlusSuivre("portée", fn)
+            AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
         end)
         return recu[1]
     end
@@ -155,7 +155,7 @@ test("la même fonction suivie deux fois : inscrite une fois, rappelée tout de 
         r.natif = { [TIR] = false, [MELEE] = true }
         FireEvent("PLAYER_SWING_RANGE_UPDATE", MELEE, true, true)
         assertEquals(3, #recu, "un seul rappel au changement")
-        assertTrue(AC:NePlusSuivre("portée", fn))
+        assertTrue(AzerothCommuneTest.ns.nePlusSuivre("portée", fn))
         r.natif = { [TIR] = true, [MELEE] = false }
         FireEvent("PLAYER_SWING_RANGE_UPDATE", TIR, true, true)
         assertEquals(3, #recu, "un seul NePlusSuivre l'arrête")
@@ -198,7 +198,7 @@ test("sonde de la portée : verte sur des oui, non ou nil ; une réponse secrèt
     local recu, fn = suiveur()
     avec(j, function()
         assertTrue(AC:Suivre("portée", fn))
-        AC:NePlusSuivre("portée", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
     end)
     assertEquals("nil", recu[1])
     assertEquals("rouge", AC.Sondes()["portée"].etat)
@@ -252,7 +252,7 @@ test("sans suivi, le socle n'écoute aucun événement de combat ; le premier su
             if deja then
                 -- Le socle écoute déjà pour l'autre suiveur : rien de plus, et nos départs ne retirent rien.
                 assertEquals(0, #notes, "déjà écouté : rien de réenregistré")
-                assertTrue(AC:NePlusSuivre("portée", fn1))
+                assertTrue(AzerothCommuneTest.ns.nePlusSuivre("portée", fn1))
                 assertEquals(0, #notes, "l'autre suiveur reste : rien de retiré")
                 return
             end
@@ -269,9 +269,9 @@ test("sans suivi, le socle n'écoute aucun événement de combat ; le premier su
             assertTrue(liste:find("PLAYER_TARGET_CHANGED", 1, true) ~= nil, "changement de cible écouté : " .. liste)
             local n = #notes
             assertTrue(AC:Suivre("portée", fn2))
-            assertTrue(AC:NePlusSuivre("portée", fn1))
+            assertTrue(AzerothCommuneTest.ns.nePlusSuivre("portée", fn1))
             assertEquals(n, #notes, "un deuxième suiveur, puis le départ du premier : rien de changé")
-            assertTrue(AC:NePlusSuivre("portée", fn2))
+            assertTrue(AzerothCommuneTest.ns.nePlusSuivre("portée", fn2))
             for _, ev in ipairs(evenements) do assertTrue(not cadre:IsEventRegistered(ev), ev .. " encore écouté sans suivi") end
         end)
     end)
@@ -293,7 +293,7 @@ test("portée relue toute seule tant qu'elle est suivie (les replis n'ont pas d'
         assertEquals("tir", recu[1])
         if deja then
             assertEquals(0, #relectures, "la relecture déjà en place sert")
-            AC:NePlusSuivre("portée", fn)
+            AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
             return
         end
         assertEquals(1, #relectures, "une relecture périodique")
@@ -302,7 +302,7 @@ test("portée relue toute seule tant qu'elle est suivie (les replis n'ont pas d'
         r.tirAuto, r.suivre = false, true
         t.fn()
         assertEquals("zone morte", recu[2])
-        AC:NePlusSuivre("portée", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
         assertTrue(t.arrete, "relecture arrêtée sans suivi")
     end)
 end)
@@ -314,7 +314,7 @@ test("lecture inconnue ou pas une fonction : false et la raison, rien de suivi n
         local ok, raison = AC:Suivre("mana du familier", function() end)
         assertEquals(false, ok)
         assertEquals("lecture inconnue", raison)
-        ok, raison = AC:NePlusSuivre("mana du familier", function() end)
+        ok, raison = AzerothCommuneTest.ns.nePlusSuivre("mana du familier", function() end)
         assertEquals(false, ok)
         assertEquals("lecture inconnue", raison)
         ok, raison = AC:Suivre("portée", nil)
@@ -339,8 +339,8 @@ test("un rappel qui plante ne prive pas les autres suiveurs (erreur rendue au ge
         assertTrue(AC:Suivre("portée", fn))
         r.natif = { [TIR] = false, [MELEE] = true }
         FireEvent("PLAYER_SWING_RANGE_UPDATE", MELEE, true, true)
-        AC:NePlusSuivre("portée", plante)
-        AC:NePlusSuivre("portée", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", plante)
+        AzerothCommuneTest.ns.nePlusSuivre("portée", fn)
         assertEquals("tir", recu[1])
         assertEquals("mêlée", recu[2])
         assertEquals(2, #erreurs, "l'erreur du rappel cassé, au suivi puis au changement")

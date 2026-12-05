@@ -38,9 +38,9 @@ test("royaume = numéro de serveur du GUID, maison de l'HV « n°-faction » ; n
     assertType("string", guid)
     assertNotNil(NUMERO, "le simulateur rend un GUID d'une autre forme que Player-<n°>-… : " .. guid)
     assertEquals(NUMERO, lib.Royaume())
-    assertEquals(NUMERO .. "-" .. lib.Faction(), lib.MaisonHV())
+    assertEquals(NUMERO .. "-" .. lib.Faction(), AzerothCommuneTest.ns.maisonHV())
     assertNil(lib.RoyaumeNormalise)
-    assertType("number", lib.Build())
+    assertType("number", AzerothCommuneTest.ns.build())
     local etat = lib.Sondes()
     if SERVEUR_0 then
         print("LACUNE DU SIMULATEUR : UnitGUID(\"player\") = " .. guid .. ", numéro de serveur 0 ; sondes royaume et maison de l'HV rouges, à raison")

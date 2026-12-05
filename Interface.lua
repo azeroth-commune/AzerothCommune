@@ -1,8 +1,9 @@
 -- Azeroth Commune : fenêtres, tableaux triables, montants et noms d'objets, pour tous les add-ons.
 -- Appel avec un point (AzerothCommune.Argent(c), pas :Argent) : ces fonctions servent aussi telles quelles de fmt à un
 -- tableau. Seule la géométrie des fenêtres (place et taille, de l'interface) est sauvegardée ici, dans
--- AzerothCommuneDB.fenetres ; le reste de ce qui doit durer (tri d'un tableau, base des objets) est une table de l'add-on,
--- passée en paramètre (opts.store, objets, garde).
+-- AzerothCommuneDB.fenetres ; le reste de ce qui doit durer (tri d'un tableau) est une table de l'add-on,
+-- passée en paramètre (opts.store). Les noms d'objets se lisent par la question AC.Objet(id) (#128).
+local _, ns = ...
 local lib = AzerothCommune
 
 ---------------------------------------------------------------------------------------------------
@@ -117,36 +118,39 @@ function lib.ArgentSigne(c)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Noms d'objets. objets = { [id] = { name, link } } : la base de l'add-on (HandshakeDB.items…).
--- garde : la table où retenir le nom d'un objet quand le serveur l'envoie (nil : ne rien retenir, un autre s'en charge).
-local demandes = {} -- [id] = garde (ou false) : déjà demandé au serveur cette session
+-- Noms d'objets.
+local demandes = {} -- [id] = true : déjà demandé au serveur cette session
 local cadreObjets -- écoute ITEM_DATA_LOAD_RESULT, créé à la première demande
+-- Les objets arrivés du serveur cette session, à la demande d'AC.Objet : { [id] = { name, link, price } } (dans ns : l'adapter
+-- de test la vide entre deux tests).
+ns.objetsDeSession = {}
 
 -- Sonde : un objet en cache rend son nom. Vérifiée quand le client rend quelque chose de l'objet, ou quand le serveur
 -- vient de l'envoyer (charge) ; un objet pas encore en cache n'est pas vérifié. Sans relevé sans contexte : il faut un objet.
-lib.DeclarerSonde("nom d'objet", "C_Item.GetItemInfo(id) rend le nom d'un objet en cache, non vide",
+ns.declarerSonde("nom d'objet", "C_Item.GetItemInfo(id) rend le nom d'un objet en cache, non vide",
   function(nom) return type(nom) == "string" and nom ~= "" end)
 local function infoObjet(id, charge)
-  local name, link = C_Item.GetItemInfo(id)
-  if name ~= nil or link ~= nil or charge then lib.Sonder("nom d'objet", name) end
-  return name, link
+  local name, link, _, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(id)
+  if name ~= nil or link ~= nil or charge then ns.sonder("nom d'objet", name) end
+  return name, link, price
 end
 
--- Nom et lien d'un objet ; pas encore connu du client : demandé au serveur, retenu dans garde quand il arrive.
-function lib.RetenirObjet(id, garde)
-  local name, link = infoObjet(id)
+-- Nom et lien d'un objet ; pas encore connu du client : demandé au serveur (une fois par session), retenu dans les objets
+-- de la session quand il arrive (avec son prix de revente).
+local function retenir(id)
+  local name, link, price = infoObjet(id)
   if name then
-    if garde then garde[id] = { name = name, link = link } end
-    return name, link
+    ns.objetsDeSession[id] = { name = name, link = link, price = price }
+    return
   end
-  if demandes[id] == nil and C_Item.RequestLoadItemDataByID then
-    demandes[id] = garde or false
+  if not demandes[id] and C_Item.RequestLoadItemDataByID then
+    demandes[id] = true
     if not cadreObjets then
       cadreObjets = CreateFrame("Frame")
       cadreObjets:SetScript("OnEvent", function(_, _, iid, reussi)
-        if iid and demandes[iid] ~= nil then
+        if iid and demandes[iid] then
           if reussi then infoObjet(iid, true) end
-          lib.RetenirObjet(iid, demandes[iid] or nil)
+          retenir(iid)
         end
       end)
       pcall(cadreObjets.RegisterEvent, cadreObjets, "ITEM_DATA_LOAD_RESULT")
@@ -155,23 +159,55 @@ function lib.RetenirObjet(id, garde)
   end
 end
 
-function lib.NomObjet(id, objets, garde)
-  local it = objets and objets[id]
-  local _, link = infoObjet(id)
-  if not link and not (it and it.link) then lib.RetenirObjet(id, garde) end -- sans lien (catalogue, #52) : demandé, pour le lien
-  return (it and it.link) or link or (it and it.name) or ("objet " .. id)
+-- La question (#128) : { nom, lien, prixRevente }, chaque champ de l'objet relevé, à défaut du catalogue extrait du client (un
+-- nom seulement), à défaut de ce que le serveur a envoyé cette session, à défaut du cache du jeu ; nil sans nom. Un objet sans
+-- lien est demandé au serveur (une fois par session) et retenu pour la session. ns.objet : la même, sans souscrire.
+local function objet(id)
+  local vu = AzerothCommuneItems and AzerothCommuneItems.items and AzerothCommuneItems.items[id]
+  local cat = ns.catalogueObjets and ns.catalogueObjets[id]
+  local o = { nom = vu and vu.name or cat and cat.name, lien = vu and vu.link, prixRevente = vu and vu.price }
+  if not (o.nom and o.lien and o.prixRevente) then
+    local m = ns.objetsDeSession[id] or {}
+    local nom, lien, prix = infoObjet(id)
+    o.nom, o.lien, o.prixRevente = o.nom or m.name or nom, o.lien or m.link or lien, o.prixRevente or m.price or prix
+  end
+  if not o.lien then retenir(id) end
+  return o.nom and o or nil
+end
+ns.objet = objet
+-- Demande au serveur le nom d'un objet que rien ne nomme (relevé, catalogue, session, cache du jeu), retenu pour la session :
+-- les objets des recettes vues (BaseDesRecettes, Questions.lua). Pas le lien : le catalogue nomme presque tout.
+function ns.demanderNom(id)
+  local vu = AzerothCommuneItems and AzerothCommuneItems.items and AzerothCommuneItems.items[id]
+  if vu and vu.name or ns.catalogueObjets and ns.catalogueObjets[id] or ns.objetsDeSession[id] or infoObjet(id) then return end
+  retenir(id)
+end
+function lib.Objet(id)
+  ns.poser("Objet")
+  return objet(id)
 end
 
--- Un objet d'après un lien, un ID, ou son nom exact (sans casse) dans objets, à défaut le nom d'une recette
--- (recettes = { [clé] = { name, output } }) : on rend alors son produit (un enchantement n'en a pas : on cherche plus loin).
-function lib.TrouverObjet(text, objets, recettes)
+-- Le lien d'un objet, à défaut son nom, à défaut « objet <id> » : d'après AC.Objet.
+function lib.NomObjet(id)
+  local o = lib.Objet(id)
+  return o and (o.lien or o.nom) or ("objet " .. id)
+end
+
+-- Un objet d'après un lien, un ID, ou son nom exact (sans casse) parmi les objets (relevés, puis le catalogue), puis ceux
+-- arrivés du serveur pendant la session (ns.objetsDeSession), à défaut le nom d'une recette de la base des recettes (on rend
+-- alors son produit ; un enchantement n'en a pas : on cherche plus loin).
+function lib.TrouverObjet(text)
   local id = tonumber(text:match("item:(%d+)")) or tonumber(text)
   if id then return id end
+  ns.poser("TrouverObjet")
   local wanted = text:lower()
-  for iid, it in pairs(objets or {}) do
+  for iid, it in pairs(ns.lire.objets() or {}) do
     if it.name and it.name:lower() == wanted then return iid end
   end
-  for _, r in pairs(recettes or {}) do
+  for iid, it in pairs(ns.objetsDeSession) do
+    if it.name and it.name:lower() == wanted then return iid end
+  end
+  for _, r in pairs(ns.lire["base des recettes"]() or {}) do
     if r.output and r.name and r.name:lower() == wanted then return r.output end
   end
 end
@@ -179,18 +215,19 @@ end
 -- Recherche d'objets (#49) : la seule des add-ons. Parmi les objets (type « objets » : les objets vus, et avec le catalogue
 -- des objets extrait du client, #52, n'importe quel objet du jeu) et les objets fabriqués de la base des recettes, même
 -- jamais vus (trouvés alors par le nom de leur recette). Sans catalogue, le jeu ne donnant aucune liste de ses objets, un
--- objet jamais vu et non fabricable ne se trouve que par son lien (TrouverObjet). Lit les deux types elle-même : l'add-on
--- qui cherche y souscrit.
--- Index en mémoire, refait au plus toutes les 5 s (les objets relevés grossissent pendant le balayage).
+-- objet jamais vu et non fabricable ne se trouve que par son lien (TrouverObjet). Une question : elle souscrit elle-même aux
+-- objets et à la base des recettes.
+-- Index en mémoire (ns.indexObjets = { liste, fait }), refait au plus toutes les 5 s (les objets relevés grossissent pendant
+-- le balayage), et après chaque relevé qui vide le cache des questions (ns.viderCache).
 -- ponytail: un objet relevé ou effacé (/ac effacer) dans ces 5 s attend l'index suivant ; si ça se voit, refaire
--- l'index sur un rappel QuandReleve (« objets » et « base des recettes » ne signalent pas encore : lib:Signaler)
-local index, indexFait
+-- l'index sur un signal (« objets » et « base des recettes » ne signalent pas encore : ns.signalerReleve)
 local function indexObjets()
   local maintenant = GetTime()
-  if index and maintenant - indexFait < 5 then return index end
-  local craft, objets = {}, lib:Lire("objets") or {}
-  index, indexFait = {}, maintenant
-  for _, r in pairs(lib:Lire("base des recettes") or {}) do
+  local ix = ns.indexObjets
+  if ix and maintenant - ix.fait < 5 then return ix.liste end
+  local craft, objets, index = {}, ns.lire.objets() or {}, {}
+  ns.indexObjets = { liste = index, fait = maintenant }
+  for _, r in pairs(ns.lire["base des recettes"]() or {}) do
     if r.output then craft[r.output] = r.name or craft[r.output] or true end
   end
   for id, it in pairs(objets) do
@@ -208,6 +245,7 @@ end
 -- { { id, name, fabricable }, … }, fabricables d'abord, puis ceux qui commencent par le texte, puis les noms courts, puis l'ID.
 -- ponytail: :lower() ne connaît pas les accents (« É » reste « É ») ; taper en minuscules marche
 function lib.ChercherObjets(texte, max)
+  ns.poser("ChercherObjets")
   local q = (texte or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
   if #q < 2 then return {} end
   local hits = {}
@@ -304,7 +342,7 @@ function lib.RechercheObjets(parent, qty, onPick, w)
   end
   local function submit()
     if drop:IsShown() and hits[sel] then return pick(hits[sel]) end
-    local id = lib.TrouverObjet(name:GetText() or "", lib:Lire("objets"), lib:Lire("base des recettes"))
+    local id = lib.TrouverObjet(name:GetText() or "")
     if not id then return print("Azeroth Commune : objet introuvable (nom exact, lien ou ID).") end
     pick({ id = id })
   end
@@ -326,7 +364,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Tri d'un tableau : colonne sort.key, sens sort.desc ; les cases vides vont toujours en bas, l'ordre d'arrivée
 -- départage les égalités (table.sort n'est pas stable).
-function lib.TrierLignes(list, cols, sort)
+function ns.trierLignes(list, cols, sort)
   local get
   for _, c in ipairs(cols) do if c.key == sort.key then get = c.get end end
   if not get then return list end
@@ -530,7 +568,7 @@ function lib.Tableau(parent, cols, opts)
   function t:Refresh()
     disposer() -- un onglet caché pendant que la fenêtre changeait de taille se remet en place
     arrows()
-    lib.TrierLignes(self.data, cols, self.sort)
+    ns.trierLignes(self.data, cols, self.sort)
     content:SetHeight(math.max(1, #self.data * rowH))
     if scroll:GetVerticalScroll() > math.max(0, #self.data * rowH - scroll:GetHeight()) then scroll:SetVerticalScroll(0) end
     render()
