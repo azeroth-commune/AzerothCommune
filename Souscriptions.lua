@@ -14,16 +14,12 @@ local DUREE = 30 * 24 * 3600
 -- (AzerothCommuneDB.chars[GUID][champ]), champs de AzerothCommuneDB, ou une SavedVariable entière.
 local RANGEMENT = {
   inventaires = { persos = { "character", "equipped", "bags", "bank", "mail", "currencies" } },
-  ["réputations"] = { persos = { "reputations" } },
   ["métiers et compétences"] = { persos = { "professions", "skills" } },
-  ["quêtes terminées"] = { persos = { "quests_done" } },
   ["recettes connues"] = { persos = { "recipes" }, base = { "recipes", "trade_seen" } },
   ["base des recettes"] = { base = { "recipes" } }, -- les recettes vues, partagées avec les recettes connues ; la réserve n'est pas relevée
   ["base des quêtes"] = {}, -- rien de relevé : QuestieDB en direct (#111) ou la réserve (#43)
   ["maîtres de métier"] = { base = { "trainers" } },
   marchands = { base = { "vendors" } },
-  ["prix des vols"] = { base = { "taxi" } },
-  ["add-ons installés"] = { base = { "addons", "addons_scanned" } },
   ["cours de l'HV"] = { base = { "deposit" }, sv = "AzerothCommuneMarket" },
   objets = { sv = "AzerothCommuneItems" },
 }
@@ -101,12 +97,10 @@ local function parPerso(nom)
   return { persos = persos }, { persos = lots }
 end
 local lire = ns.lire
-for _, nom in ipairs({ "inventaires", "réputations", "métiers et compétences", "quêtes terminées" }) do
+for _, nom in ipairs({ "inventaires", "métiers et compétences" }) do
   lire[nom] = function() return parPerso(nom) end
 end
 lire["maîtres de métier"] = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots["maîtres de métier"] end
-lire["prix des vols"] = function() return AzerothCommuneDB.taxi, AzerothCommuneDB.lots["prix des vols"] end
-lire["add-ons installés"] = function() return AzerothCommuneDB.addons, AzerothCommuneDB.lots["add-ons installés"] end
 lire["cours de l'HV"] = function()
   if next(AzerothCommuneMarket) then return { hv = AzerothCommuneMarket, depot = AzerothCommuneDB.deposit }, AzerothCommuneDB.lots["cours de l'HV"] end
 end

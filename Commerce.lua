@@ -6,7 +6,6 @@
 --   AzerothCommuneDB.trainers[npc]  : ce que chaque maître enseigne, à quel prix, quel rang et quel niveau requis.
 --   AzerothCommuneDB.vendors[npc]   : ce que chaque marchand vend, à quel prix, par combien, en stock limité ou non.
 --   AzerothCommuneDB.ecarts[clé]    : les écarts entre un maître ou un marchand vu et la réserve des recettes (#84).
---   AzerothCommuneDB.taxi[départ]   : prix des vols depuis chaque maître de vol ouvert.
 --   AzerothCommuneMarket[maison] : dernier scan complet de l'hôtel des ventes, sous la maison de l'HV (ns.maisonHV,
 --                              « n° de serveur-faction », « 6942-Alliance ») : par objet, le prix unitaire le
 --                              plus bas, la quantité en vente et les paliers de prix les moins chers ; l'historique,
@@ -460,22 +459,6 @@ local function scanMerchant()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Maîtres de vol : le prix de chaque destination depuis celui-ci. AzerothCommuneDB.taxi[départ][arrivée] = prix (cuivre).
-local function scanTaxi()
-  local here, costs = nil, {}
-  for i = 1, NumTaxiNodes() do
-    local name, kind = TaxiNodeName(i), TaxiNodeGetType(i)
-    if kind == "CURRENT" then here = name
-    elseif kind == "REACHABLE" then costs[name] = TaxiNodeCost(i) end
-  end
-  if here then
-    AzerothCommuneDB.taxi = AzerothCommuneDB.taxi or {}
-    AzerothCommuneDB.taxi[here] = costs
-    ns.noterLot("prix des vols")
-  end
-end
-
----------------------------------------------------------------------------------------------------
 -- Hôtel des ventes : scan complet (C_AuctionHouse.ReplicateItems). Ce qu'on sait de Forever (AuctionDB, GPL,
 -- commentaires de son Scan.lua) : environ 85 000 entrées, données en ~10 s, index 0..n-1, un scan par 15 min
 -- et par session (une 2e demande est ignorée), REPLICATE_ITEM_LIST_UPDATE arrive une fois avec les données
@@ -730,7 +713,7 @@ end
 
 local f = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "CRAFT_SHOW", "CRAFT_UPDATE",
-  "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "TAXIMAP_OPENED",
+  "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
   "REPLICATE_ITEM_LIST_UPDATE" }) do
   pcall(f.RegisterEvent, f, e)
 end
@@ -739,7 +722,7 @@ end
 -- passent par queueTrade (recettes connues, ou base des recettes seule) et ns.run, qui vérifient eux-mêmes.
 -- ponytail: la fenêtre « Craft » de vanilla (scanCraft) ne relève que sous « recettes connues » ; Forever ne l'a plus.
 local TYPE_DE = { TRAINER_SHOW = "maîtres de métier", TRAINER_UPDATE = "maîtres de métier", MERCHANT_SHOW = "marchands",
-  MERCHANT_UPDATE = "marchands", TAXIMAP_OPENED = "prix des vols", AUCTION_HOUSE_SHOW = "cours de l'HV",
+  MERCHANT_UPDATE = "marchands", AUCTION_HOUSE_SHOW = "cours de l'HV",
   REPLICATE_ITEM_LIST_UPDATE = "cours de l'HV" }
 
 f:SetScript("OnEvent", function(_, event)
@@ -758,8 +741,6 @@ f:SetScript("OnEvent", function(_, event)
     safe("trainer", scanTrainer)
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
     safe("merchant", scanMerchant)
-  elseif event == "TAXIMAP_OPENED" then
-    safe("taxi", scanTaxi)
   elseif event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
     safe("auction_button", scanButton)

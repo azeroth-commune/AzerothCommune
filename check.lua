@@ -1629,16 +1629,16 @@ local garde, exporter = print, AzerothCommune.Exporter
 print = function(m) dits[#dits + 1] = m end
 AzerothCommune.Exporter = function(v, nom) exporte = nom end
 SlashCmdList.AZEROTHCOMMUNE("export")
-SlashCmdList.AZEROTHCOMMUNE("export addons")
+SlashCmdList.AZEROTHCOMMUNE("export erreurs")
 print, AzerothCommune.Exporter = garde, exporter
-assert(dits[1]:find("/ac export addons | erreurs | hv", 1, true), tostring(dits[1]))
-assert(exporte == "ac-addons", "/ac export addons : l'image s'appelle ac-addons")
+assert(dits[1]:find("/ac export erreurs | hv | maitres", 1, true), tostring(dits[1]))
+assert(exporte == "ac-erreurs", "/ac export erreurs : l'image s'appelle ac-erreurs")
 local cles = {}
 for _, e in ipairs(AzerothCommune.Exports()) do
   assert(e.addon == "Azeroth Commune" and e.libelle and e.description and type(e.donnees) == "function", e.cle)
   cles[#cles + 1] = e.cle
 end
-assert(table.concat(cles, ",") == "perso,persos,recettes,marchands,maitres,hv,addons,erreurs", table.concat(cles, ","))
+assert(table.concat(cles, ",") == "perso,persos,recettes,marchands,maitres,hv,erreurs", table.concat(cles, ","))
 assert(ns.costCommand == nil and ns.openCraftWindow == nil, "plus d'emplacement pour Handshake")
 -- La TOC : une seule, « Azeroth Commune », catégorie Données, des SavedVariables neuves.
 local toc = io.open("AzerothCommune/AzerothCommune.toc"):read("*a")
@@ -1737,10 +1737,20 @@ print("Azeroth Commune : sacs et banque par lib.Conteneurs, comme avant OK")
 assert(not objetsScannes(), "objets sans souscription : pas de scan des objets")
 for nom in pairs(gns.rangement) do assert(type(gns.lire[nom]) == "function", "accesseur de la base : " .. nom) end
 
+-- Les types retirés (#129 : réputations, quêtes terminées, prix des vols, add-ons installés) : leurs données d'avant
+-- effacées au chargement suivant.
+AzerothCommuneDB.taxi, AzerothCommuneDB.addons, AzerothCommuneDB.addons_scanned = { Hurlevent = {} }, {}, "2026-11-01"
+AzerothCommuneDB.chars[A].reputations, AzerothCommuneDB.chars[A].quests_done = { {} }, { 1 }
+AzerothCommuneDB.chars[A].lots.reputations, AzerothCommuneDB.lots["prix des vols"] = {}, {}
+AzerothCommuneDB.souscriptions["add-ons installés"] = os.time()
 gns = session("Bob") -- l'add-on qui a souscrit n'est pas activé sur B
+assert(AzerothCommuneDB.taxi == nil and AzerothCommuneDB.addons == nil and AzerothCommuneDB.addons_scanned == nil
+  and AzerothCommuneDB.chars[A].reputations == nil and AzerothCommuneDB.chars[A].quests_done == nil
+  and AzerothCommuneDB.chars[A].lots.reputations == nil and AzerothCommuneDB.lots["prix des vols"] == nil
+  and AzerothCommuneDB.souscriptions["add-ons installés"] == nil, "types retirés : leurs données d'avant effacées")
 local b = AzerothCommuneDB.chars[B]
 assert(b and b.bags.Backpack.items[1].id == 100, "B : inventaires relevés à sa connexion, souscrits sur A")
-assert(b.reputations == nil and b.errors.reputations == nil and b.quests_done == nil, "B : un type sans souscription n'est pas relevé")
+assert(b.professions == nil and b.skills == nil and b.errors.professions == nil, "B : un type sans souscription n'est pas relevé")
 assert(lireBase(gns, "inventaires", B).persos[B].bags, "lu par l'accesseur de la base")
 ac("souscriptions")
 local liste = table.concat(sortie, "\n")
