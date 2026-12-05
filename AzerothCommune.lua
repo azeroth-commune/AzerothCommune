@@ -44,8 +44,9 @@
 --                                 des recettes vues sont demandés au serveur s'ils manquent (Questions.lua).
 --   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Questions.lua).
 --   AC.MaitresDuMetier(métier) -> maîtres, lot : { { pnj, nom, carte, x, y, faction, services = { { nom, competence, prix,
---                                 objet, niveau }, … } }, … } ; services : ce que chaque maître relevé enseigne dans ce métier
---                                 (nil s'il n'est pas relevé) ; nil pour un métier sans maître connu (Commerce.lua).
+--                                 objet, niveau }, … } }, … } : les maîtres de la réserve (Fabrikao) ; services : ce que chacun,
+--                                 relevé en jeu, enseigne dans ce métier (nil s'il n'est pas relevé) ; nil pour un métier sans
+--                                 maître connu (Commerce.lua).
 --   AC.QuandChange(question, fn) : fn(question) après chaque relevé qui change ses réponses : « Metiers » (gain de compétence),
 --                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (Questions.lua).
 --

@@ -276,41 +276,31 @@ ns.lire["base des recettes"] = function()
   return d, lot
 end
 
--- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes) : { { pnj, nom, carte, x, y, faction,
--- services }, … } et leur lot { provenance = « source externe », source = « Fabrikao », version, date (de ses données) }.
--- D'abord ceux de la réserve (Fabrikao, source externe, #80 ; champs comme les marchands de la base des recettes), dans l'ordre
--- de Fabrikao (niveau du PNJ) ; puis les maîtres relevés en jeu qui enseignent ce métier et que la réserve ne connaît pas, par
--- PNJ (nom, carte, x, y du relevé ; faction nil : le relevé ne dit que celle du perso qui l'a vu). services (#128) : ce qu'un
--- maître relevé enseigne dans ce métier, { { nom, competence (pour l'apprendre), prix (cuivre), objet (enseigné, nil sans),
--- niveau (requis) }, … } dans l'ordre de sa fenêtre ; nil pour un maître jamais relevé. nil pour un métier sans maître connu.
--- Copies : à modifier sans risque. Une question : elle souscrit aux maîtres de métier.
+-- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes), d'après la réserve (Fabrikao, source
+-- externe, #80) : { { pnj, nom, carte, x, y, faction, services }, … } (champs comme les marchands de la base des recettes), dans
+-- l'ordre de Fabrikao (niveau du PNJ), et leur lot { provenance = « source externe », source = « Fabrikao », version, date (de
+-- ses données) } ; nil pour un métier inconnu ou sans réserve. services (#128) : ce qu'un maître relevé en jeu enseigne dans
+-- ce métier, { { nom, competence (pour l'apprendre), prix (cuivre), objet (enseigné, nil sans), niveau (requis) }, … } dans
+-- l'ordre de sa fenêtre ; nil pour un maître jamais relevé. Copies : à modifier sans risque. Une question : elle souscrit aux
+-- maîtres de métier.
+-- ponytail: un maître relevé que la réserve ne connaît pas n'est pas rendu (où apprendre, chez Maîtrise, suit la réserve) ;
+-- l'ajouter, sans faction (le relevé ne dit que celle du perso qui l'a vu), quand un add-on en aura besoin.
 function lib.MaitresDuMetier(metier)
   ns.poser("MaitresDuMetier")
-  local out, place = {}, {}
-  for _, id in ipairs(ns.recettesMaitres and ns.recettesMaitres[metier] or {}) do
-    out[#out + 1] = fichePNJ(id)
-    place[id] = out[#out]
-  end
-  local releves = {}
-  for pnj, t in pairs(AzerothCommuneDB and AzerothCommuneDB.trainers or {}) do
-    for _, sv in ipairs(t.services or {}) do
+  local ids = ns.recettesMaitres and ns.recettesMaitres[metier]
+  if not ids then return nil end
+  local trainers = AzerothCommuneDB and AzerothCommuneDB.trainers or {}
+  local out = {}
+  for _, id in ipairs(ids) do
+    local m = fichePNJ(id)
+    for _, sv in ipairs(trainers[id] and trainers[id].services or {}) do
       if sv.skill == metier then
-        local m = place[pnj]
-        if not m then
-          m = { pnj = pnj, nom = t.name, carte = t.map, x = t.x, y = t.y }
-          place[pnj], releves[#releves + 1] = m, m
-        end
         m.services = m.services or {}
         m.services[#m.services + 1] = { nom = sv.name, competence = sv.skill_rank, prix = sv.cost, objet = sv.item, niveau = sv.level }
       end
     end
+    out[#out + 1] = m
   end
-  table.sort(releves, function(a, b) -- un PNJ sans GUID est rangé sous son nom : après les numéros
-    if type(a.pnj) == type(b.pnj) then return a.pnj < b.pnj end
-    return type(a.pnj) == "number"
-  end)
-  for _, m in ipairs(releves) do out[#out + 1] = m end
-  if not next(out) then return nil end
   return out, lotMarchands()
 end
 
