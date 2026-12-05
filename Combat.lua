@@ -389,13 +389,13 @@ local function chercher(unite, sort, filtre)
   local aura, n
   if type(nom) == "string" then aura, n = brut(auras.GetAuraDataBySpellName, unite, nom, filtre or "HELPFUL")
   else n = "pas de nom (" .. tostring(sort) .. ")" end
-  local lisible, m
-  if id then lisible, m = demander(secrets.ShouldSpellAuraBeSecret, id) end
+  local doitEtreSecret, m
+  if id then doitEtreSecret, m = demander(secrets.ShouldSpellAuraBeSecret, id) end
   local resultat
   if type(aura) == "table" then n, resultat = true, aura
   elseif n ~= nil or combat == nil then resultat = nil
   elseif not combat then resultat = false
-  elseif lisible == false then resultat = false end -- en combat : lisible seulement si le jeu le dit
+  elseif doitEtreSecret == false then resultat = false end -- en combat : lisible seulement si le jeu le dit
   return resultat, combatNote, n, m
 end
 function lib:Aura(unite, sort, filtre)

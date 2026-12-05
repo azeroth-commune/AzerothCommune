@@ -86,7 +86,8 @@
 -- ces deux-là, attendu et vu sont « en vente » ou « absent » ; un écart que la réserve en cours a réglé n'est plus rendu ;
 -- recette : sa clé dans la base des recettes ; patron : l'objet patron de la réserve ; date : le dernier relevé qui l'a vu
 -- (Recettes.lua).
--- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:PVDuFamilier(courbe).
+-- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:PVDuFamilier(courbe), AC:Aura(unite, sort,
+-- filtre), AC:DureeAura(unite, aura).
 --
 -- Forme de la base des recettes : { [clé] = { profession, name, output (nil : enchantement), reagents, made_min, made_max,
 --   level (compétence pour l'apprendre, de la réserve), level_provenance (#81 : d'où vient level ; « règle » : la règle du
