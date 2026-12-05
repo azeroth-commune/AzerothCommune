@@ -13,7 +13,6 @@ Interface.lua
 Arbre.lua
 Capture.lua
 Regroupement.lua
-Fournisseurs.lua
 Base.lua
 Achats.lua
 Lettres.lua
@@ -22,6 +21,7 @@ QuetesReserve.lua
 QuetesQuestieDB.lua
 CatalogueObjets.lua
 Commerce.lua
+HV.lua
 Souscriptions.lua
 Questions.lua
 VendorData.lua

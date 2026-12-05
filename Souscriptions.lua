@@ -10,22 +10,8 @@ local _, ns = ...
 local lib = AzerothCommune
 local DUREE = 30 * 24 * 3600
 
--- Les types de données, et où chacun range ce qu'il relève : champs de chaque perso
--- (AzerothCommuneDB.chars[GUID][champ]), champs de AzerothCommuneDB, ou une SavedVariable entière.
-local RANGEMENT = {
-  inventaires = { persos = { "character", "equipped", "bags", "bank", "mail", "currencies" } },
-  ["métiers et compétences"] = { persos = { "professions", "skills" } },
-  ["recettes connues"] = { persos = { "recipes" }, base = { "recipes", "trade_seen" } },
-  ["base des recettes"] = { base = { "recipes" } }, -- les recettes vues, partagées avec les recettes connues ; la réserve n'est pas relevée
-  ["base des quêtes"] = {}, -- rien de relevé : QuestieDB en direct (#111) ou la réserve (#43)
-  ["maîtres de métier"] = { base = { "trainers" } },
-  marchands = { base = { "vendors" } },
-  ["cours de l'HV"] = { base = { "deposit" }, sv = "AzerothCommuneMarket" },
-  objets = { sv = "AzerothCommuneItems" },
-}
-ns.rangement = RANGEMENT
-local typeDuChamp = {}
-for nom, r in pairs(RANGEMENT) do for _, c in ipairs(r.persos or {}) do typeDuChamp[c] = nom end end
+-- Les types de données et leur rangement : déclarés par leurs modules (ns.declarerType, AzerothCommune.lua).
+local RANGEMENT, typeDuChamp = ns.rangement, ns.typeDuChamp
 
 -- Le seul endroit où une souscription est tenue (une question posée, /ac souscrire). Base absente : pas encore chargée, ou
 -- hors du jeu.
@@ -96,14 +82,24 @@ local function parPerso(nom)
   end
   return { persos = persos }, { persos = lots }
 end
+-- Les types pas encore dans leur module (#133 à #135) : déclarés ici, leurs accesseurs juste après.
+-- ponytail: transitoire, chaque déclaration part dans son module.
+for _, t in ipairs({
+  { nom = "inventaires", rangement = { persos = { "character", "equipped", "bags", "bank", "mail", "currencies" } },
+    sondes = { bags = "objet d'un conteneur" }, questions = { "Inventaire" } },
+  { nom = "métiers et compétences", rangement = { persos = { "professions", "skills" } }, questions = { "Metiers" },
+    quandChange = { "Metiers" } },
+  { nom = "base des quêtes", rangement = {}, questions = { "BaseDesQuetes" } },
+  { nom = "maîtres de métier", rangement = { base = { "trainers" } }, questions = { "BaseDesRecettes", "MaitresDuMetier" } },
+  { nom = "marchands", rangement = { base = { "vendors" } }, questions = { "PrixAchat" } },
+  { nom = "objets", rangement = { sv = "AzerothCommuneItems" }, sondes = { AzerothCommuneItems = "nom d'objet" },
+    questions = { "Depot", "Objet", "TrouverObjet", "ChercherObjets" } },
+}) do ns.declarerType(t) end
 local lire = ns.lire
 for _, nom in ipairs({ "inventaires", "métiers et compétences" }) do
   lire[nom] = function() return parPerso(nom) end
 end
 lire["maîtres de métier"] = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots["maîtres de métier"] end
-lire["cours de l'HV"] = function()
-  if next(AzerothCommuneMarket) then return { hv = AzerothCommuneMarket, depot = AzerothCommuneDB.deposit }, AzerothCommuneDB.lots["cours de l'HV"] end
-end
 -- Objets (#52) : les objets relevés en jeu, puis le catalogue des objets (CatalogueObjets.lua, généré par
 -- tools/build_item_catalog.py de l'atelier depuis la table ItemSparse du client, hors du repo tant que la licence n'est pas
 -- choisie : absent d'un repo cloné tel quel) pour les autres, chaque ligne marquée « extrait du client ». Un objet relevé
@@ -269,3 +265,7 @@ function ns.souscriptionsCommand(cmd, rest)
   end
   return true
 end
+
+-- L'export du diagnostic, après ceux des types (/ac export erreurs).
+table.insert(ns.exportsSocle, { cle = "erreurs", libelle = "Diagnostic", description = "erreurs de scan et derniers événements vus",
+  donnees = function() return { base = AzerothCommuneDB.errors, perso = ns.char().errors, events = AzerothCommuneDB.events } end })

@@ -126,9 +126,18 @@ local _, ns = ...
 AzerothCommune = {}
 local lib = AzerothCommune
 
--- Les accesseurs privés de la base, un par type de données (Souscriptions.lua, Commerce.lua) : ns.lire[type]() rend les
+-- Les accesseurs privés de la base, un par type de données (remplis par ns.declarerType) : ns.lire[type]() rend les
 -- données et leur lot. Lecture seule : ce sont les tables de la base. Les questions passent par eux.
 ns.lire = {}
+
+-- La date d'un relevé, « AAAA-MM-JJ hh:mm:ss » (lots, fiches, événements vus).
+function ns.now() return date("%Y-%m-%d %H:%M:%S") end
+
+-- Lance fn sous pcall ; son erreur, ou rien, est notée dans AzerothCommuneDB.errors[nom] (/ac, export « erreurs »).
+function ns.safe(nom, fn, ...)
+  local ok, err = pcall(fn, ...)
+  AzerothCommuneDB.errors[nom] = (not ok) and tostring(err) or nil
+end
 
 -- Provenance d'un lot, du plus fiable au moins fiable (CONTEXT-MAP de l'atelier) : notre add-on via l'API en jeu, les
 -- fichiers du client lus hors jeu, un autre add-on installé, une base tierce hors du jeu.
@@ -531,25 +540,68 @@ function ns.image()
 end
 function ns.viderCache() image, imageDe, ns.indexObjets = {}, nil, nil end
 
--- Souscription implicite (ADR 0005 de l'atelier) : les types de données que sert chaque question. ns.poser(question), au
+---------------------------------------------------------------------------------------------------
+-- Les types de données (#131) : chaque module (Personnage, Recettes, Marchands, HV, Objets, Quêtes) déclare les siens, une
+-- simple table, et la déclaration remplit les tables du noyau :
+--   ns.declarerType{ nom, rangement, sondes, lire, questions, quandChange, exports }
+--   nom         : le type, l'unité de souscription (« cours de l'HV ») ;
+--   rangement   : où il range ce qu'il relève : { persos = { champ de chaque perso, … } (AzerothCommuneDB.chars[GUID][champ]),
+--                 base = { champ de AzerothCommuneDB, … }, sv = « une SavedVariable entière » } ({} : rien de relevé) ;
+--   sondes      : { [relevé] = nom de sa sonde } : chaque champ du rangement (et sa SavedVariable) a la sienne (check.lua le
+--                 vérifie) ;
+--   lire        : l'accesseur privé, ns.lire[nom]() -> données, lot ;
+--   questions   : les questions qui ont besoin de ce type (les poser y souscrit : ns.poser) ;
+--   quandChange : les questions que rappelle AC.QuandChange après un relevé de ce type (ns.signalerReleve) ;
+--   exports     : ses exports (/ac export, AzerothCommune.Exports), dans l'ordre.
+ns.types, ns.rangement, ns.typeDuChamp, ns.signalDe, ns.exportsSocle = {}, {}, {}, {}, {}
+local TYPES_DE = {} -- [question] = { type, … }
+function ns.declarerType(t)
+  local r = t.rangement or {}
+  ns.types[#ns.types + 1], ns.types[t.nom], ns.rangement[t.nom], ns.lire[t.nom] = t, t, r, t.lire
+  for _, c in ipairs(r.persos or {}) do ns.typeDuChamp[c] = t.nom end
+  for _, q in ipairs(t.questions or {}) do
+    TYPES_DE[q] = TYPES_DE[q] or {}
+    table.insert(TYPES_DE[q], t.nom)
+  end
+  for _, q in ipairs(t.quandChange or {}) do ns.signalDe[q] = t.nom end
+  for _, e in ipairs(t.exports or {}) do ns.exportsSocle[#ns.exportsSocle + 1] = e end
+end
+
+-- Les relevés d'un type : les champs de son rangement, et sa SavedVariable (les clés de t.sondes).
+function ns.relevesDu(t)
+  local r, out = t.rangement or {}, {}
+  for _, c in ipairs(r.persos or {}) do out[#out + 1] = c end
+  for _, c in ipairs(r.base or {}) do out[#out + 1] = c end
+  if r.sv then out[#out + 1] = r.sv end
+  return out
+end
+
+-- Le cadre des événements d'un module : chaque événement vu est daté dans AzerothCommuneDB.events (diagnostic : une fenêtre a-t-elle
+-- été vue ?), puis passé à fn(événement, …), sauf s'il relève un type (typeDe[événement]) sans souscription. Rend le cadre.
+function ns.ecouter(evenements, fn, typeDe)
+  local f = CreateFrame("Frame")
+  for _, e in ipairs(evenements) do pcall(f.RegisterEvent, f, e) end -- un événement absent de ce client n'arrête pas les autres
+  f:SetScript("OnEvent", function(_, e, ...)
+    AzerothCommuneDB.events = AzerothCommuneDB.events or {}
+    AzerothCommuneDB.events[e] = ns.now()
+    if typeDe and typeDe[e] and not ns.souscrit(typeDe[e]) then return end
+    fn(e, ...)
+  end)
+  return f
+end
+
+-- Souscription implicite (ADR 0005 de l'atelier) : les types de données que sert chaque question (TYPES_DE, rempli par les
+-- déclarations). ns.poser(question), au
 -- début de chaque question, y souscrit au plus une fois par session et par type, la date renouvelée (souscrites[type] : la
 -- base où cette souscription est écrite ; une base neuve, celle de l'adapter de test, souscrit à nouveau). Si un de ces types
--- n'avait aucune souscription en cours, les relevés sans contexte partent aussitôt (Base.lua : ns.releverSansContexte).
+-- n'avait aucune souscription en cours, les relevés sans contexte partent aussitôt (ns.releverSansContexte).
 -- Avant le chargement de la base : rien, la question souscrira à son prochain appel.
-local TYPES_DE = {
-  Inventaire = { "inventaires" }, Metiers = { "métiers et compétences", "recettes connues" },
-  QuiSaitFabriquer = { "recettes connues" }, Cours = { "cours de l'HV" }, EtatHV = { "cours de l'HV" },
-  PrixAchat = { "cours de l'HV", "marchands" }, Depot = { "cours de l'HV", "objets" }, Objet = { "objets" },
-  TrouverObjet = { "objets", "base des recettes" }, ChercherObjets = { "objets", "base des recettes" },
-  BaseDesRecettes = { "base des recettes", "maîtres de métier" }, BaseDesQuetes = { "base des quêtes" },
-  MaitresDuMetier = { "maîtres de métier" },
-}
 local souscrites = {}
 function ns.poser(question)
   local base = AzerothCommuneDB
   if not (base and ns.souscrire) then return end
   local premiere = false
-  for _, t in ipairs(TYPES_DE[question]) do
+  for _, t in ipairs(TYPES_DE[question] or {}) do
     if souscrites[t] ~= base then
       souscrites[t], premiere = base, premiere or not ns.souscrit(t)
       ns.souscrire(t)

@@ -1,7 +1,8 @@
 -- Azeroth Commune, les questions (ADR 0005 de l'atelier, #128) : ce que les add-ons demandent aux données relevées, en mots
 -- du langage commun, sans rien savoir du rangement du socle. Leur liste et la forme de chaque réponse sont dans l'en-tête
 -- d'AzerothCommune.lua ; ici, celles qui n'ont pas d'autre place (Personnage, Personnages et MonPersonnage sont dans
--- AzerothCommune.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua).
+-- AzerothCommune.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua, Cours, EtatHV,
+-- PrixAchat et Depot dans HV.lua).
 -- Chaque question commence par ns.poser(son nom) : la souscription implicite à ses types (AzerothCommune.lua). Les lignes de
 -- l'HV et les prix des marchands sont gardés le temps d'une image (ns.image), vidés à chaque relevé.
 -- Chargé après Souscriptions.lua : les accesseurs privés de la base (ns.lire) sont là.
@@ -82,42 +83,10 @@ function lib.QuiSaitFabriquer(cle)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Cours de l'HV : la chaîne des fournisseurs (Fournisseurs.lua : le scan du socle fait foi, sinon Auctionator, TSM,
--- AuctionDB) est montée une fois par image, chaque ligne lue une fois par image (ns.image : vidé à chaque relevé).
-local function hv()
-  local img = ns.image()
-  if img.lignes == nil then
-    local d, lot = ns.lire["cours de l'HV"]()
-    local r, lotHV = ns.lireParFournisseurs("cours de l'HV", d, lot)
-    img.lignes, img.objetHV, img.lotHV = {}, r and r.objet, r and lotHV
-  end
-  return img
-end
-
-function lib.Cours(id)
-  ns.poser("Cours")
-  local img = hv()
-  local l = img.lignes[id]
-  if l == nil then
-    local brute = img.objetHV and img.objetHV(id)
-    l = brute and { min = brute.min, qty = brute.qty, tiers = brute.tiers } or false
-    img.lignes[id] = l
-  end
-  return l or nil
-end
-
-function lib.EtatHV()
-  ns.poser("EtatHV")
-  local lot = hv().lotHV
-  return { scan = lot and lot.scan and lot.scan.scanned, fournisseur = lot and lot.fournisseur }
-end
-
--- Prix d'achat (langage commun de l'atelier) : ce que coûtent qty objets, au moins cher entre les marchands et l'HV.
--- Marchands : { [itemID] = prix unitaire } du marchand le moins cher, payé en or, hors stock limité (vu en jeu, ou d'après
--- cMaNGOS pour la base générée, #82), gardé le temps d'une image (la liste des marchands est refaite à chaque lecture).
--- À l'HV : palier par palier au dernier scan, sinon le prix le plus bas d'un fournisseur sans paliers (Auctionator) ; plus
--- que les paliers gardés : le reste au prix du dernier palier (partiel si l'HV n'en a pas assez).
-local function prixMarchands()
+-- Prix des marchands (PrixAchat, HV.lua) : { [itemID] = prix unitaire } du marchand le moins cher, payé en or, hors stock
+-- limité (vu en jeu, ou d'après cMaNGOS pour la base générée, #82), gardé le temps d'une image (la liste des marchands est
+-- refaite à chaque lecture).
+function ns.prixMarchands()
   local img = ns.image()
   if img.marchands then return img.marchands end
   local best = {}
@@ -131,41 +100,6 @@ local function prixMarchands()
   end
   img.marchands = best
   return best
-end
-
-function lib.PrixAchat(id, qty)
-  ns.poser("PrixAchat")
-  local v, m = prixMarchands()[id], lib.Cours(id)
-  local ah, partiel
-  if m and not m.tiers and m.min then
-    ah, partiel = m.min * qty, m.qty ~= nil and m.qty < qty
-  elseif m and m.tiers and #m.tiers > 0 then
-    ah, partiel = 0, false
-    local reste = qty
-    for _, t in ipairs(m.tiers) do
-      local pris = math.min(reste, t.qty)
-      ah, reste = ah + pris * t.price, reste - pris
-      if reste <= 0 then break end
-    end
-    if reste > 0 then -- plus que les paliers gardés : le reste au prix du dernier palier
-      ah, partiel = ah + reste * m.tiers[#m.tiers].price, (m.qty or 0) < qty
-    end
-  end
-  if v and (not ah or v * qty <= ah) then return v * qty, "marchand" end
-  if ah then return ah, "HV", partiel end
-end
-
--- Dépôt d'une annonce : taux mesuré à l'HV (AzerothCommuneDB.deposit.rate24, qui est le taux pour 8 h : Commerce.lua ; 20 %
--- tant qu'il n'est pas mesuré) × facteur de la durée × prix de revente × quantité, au moins le minimum mesuré (1 pc sans).
--- Les facteurs : rapports au dépôt de 8 h mesurés au Journal du Négoce (Negoce/Ledger.lua).
-local FACTEUR = { [2] = 0.5, [8] = 1, [24] = 3 }
-function lib.Depot(id, qty, duree)
-  ns.poser("Depot")
-  local f = FACTEUR[duree or 8]
-  if not f then return nil end
-  local d = AzerothCommuneDB and AzerothCommuneDB.deposit or {}
-  local o = ns.objet(id)
-  return math.max(d.min or 1, math.floor((o and o.prixRevente or 0) * (d.rate24 or 0.20) * f * (qty or 1)))
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -200,8 +134,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé,
 -- ns.signalerReleve). ponytail: seuls ces deux relevés signalent ; un autre type signalera quand une question en aura besoin.
-local SIGNAL = { Metiers = "métiers et compétences", Cours = "cours de l'HV", EtatHV = "cours de l'HV" }
-ns.signalDe = SIGNAL -- l'adapter de test : AC.signaler(question)
+local SIGNAL = ns.signalDe -- rempli par les déclarations de types (quandChange) ; l'adapter de test : AC.signaler(question)
 function lib.QuandChange(question, fn)
   local t = SIGNAL[question]
   if not t then return nil, "pas de rappel pour cette question" end

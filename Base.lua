@@ -19,7 +19,7 @@
 local _, ns = ...
 local lib = AzerothCommune -- personnage, royaume, faction, sacs : relevés et sondés par AzerothCommune.lua
 
-local function now() return date("%Y-%m-%d %H:%M:%S") end
+local now = ns.now
 
 -- Le lot d'un relevé fait maintenant, par le socle en jeu (ns.build : le build du client, sondé, AzerothCommune.lua).
 local function lot()
@@ -323,23 +323,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
 end)
 
 -- Les exports du socle (/ac export <clé>, ou la liste de Diagnostic) : chacun photographie une partie de la base en
--- grilles (AzerothCommune.Exporter), sans /reload. Rendus par AzerothCommune.Exports() avant ceux des add-ons regroupés.
--- HV en lignes compactes (65 pages en JSON complet avec l'historique, le 18/11/2026) : le dernier scan de ton HV,
--- une ligne par objet « id,min,quantité,enchères,prix:qté prix:qté prix:qté » (3 premiers paliers).
-local function exportHV()
-  local h = ns.maisonHV()
-  local m = AzerothCommuneMarket[h]
-  if not m then return { hv = h, absent = true } end
-  local lines = {}
-  for id, it in pairs(m.items or {}) do
-    local tiers = {}
-    for i = 1, math.min(3, #(it.tiers or {})) do tiers[i] = it.tiers[i].price .. ":" .. it.tiers[i].qty end
-    -- %.0f et pas %d : une annonce au prix maximum (~10 milliards de cuivre) dépasse les entiers de %d sur ce client
-    lines[#lines + 1] = ("%.0f,%.0f,%.0f,%.0f,%s"):format(id, it.min or 0, it.qty or 0, it.auctions or 0, table.concat(tiers, " "))
-  end
-  return { hv = h, scanned = m.scanned, auctions = m.auctions, format = "id,min,qty,auctions,tiers", items = table.concat(lines, "\n") }
-end
-ns.exportsSocle = {
+-- grilles (AzerothCommune.Exporter), sans /reload. Rendus par AzerothCommune.Exports() avant ceux des add-ons regroupés ;
+-- ceux d'un type déclaré viennent de sa déclaration (ns.declarerType).
+for _, e in ipairs({
   { cle = "perso", libelle = "Mon perso", description = "fiche, sacs, banque, courrier, équipement, monnaies, métiers",
     donnees = function() scanAll() return { [lib.Personnage().guid] = char() } end },
   { cle = "persos", libelle = "Tous mes persos", description = "la même chose pour chaque perso déjà connecté",
@@ -350,11 +336,7 @@ ns.exportsSocle = {
     donnees = function() return AzerothCommuneDB.vendors end },
   { cle = "maitres", libelle = "Maîtres", description = "ce que chaque maître enseigne, prix et niveau requis",
     donnees = function() return AzerothCommuneDB.trainers end },
-  { cle = "hv", libelle = "Hôtel des ventes", description = "le dernier scan : prix le plus bas, quantité, 3 premiers paliers",
-    donnees = exportHV },
-  { cle = "erreurs", libelle = "Diagnostic", description = "erreurs de scan et derniers événements vus",
-    donnees = function() return { base = AzerothCommuneDB.errors, perso = char().errors, events = AzerothCommuneDB.events } end },
-}
+}) do table.insert(ns.exportsSocle, e) end
 
 -- /ac export <clé> : l'export déclaré sous cette clé, par le socle ou n'importe quel add-on regroupé
 -- (AzerothCommune.Exports) ; sans clé (ou une clé inconnue), la liste des clés. L'image est nommée « ac-<clé> ». La
