@@ -3,6 +3,7 @@
 --   lib.Capturer(cadre, libellé, fini, discret)   photo de l'écran, repères magenta autour du cadre
 --   lib.BoutonCapture(cadre, libellé, x, y)        petit bouton loupe qui fait cette photo
 --   lib.Exporter(valeur, "nom")                    une table Lua photographiée en grilles de couleurs
+--   lib.PagesExport(donnée, n°), lib.GrilleExport(page)  ses pages et la grille de chacune (aussi hors du jeu)
 --
 -- Export : la valeur est mise en JSON puis compressée (fonctions natives C_EncodingUtil), découpée en pages, et chaque
 -- page est dessinée en grille de 96 × 96 cases de 8 couleurs (3 bits par case) au centre de l'écran, puis photographiée.
@@ -14,7 +15,9 @@
 -- Chaque page commence par un en-tête de 16 octets : « BGP1 », n° d'export (4), page (2), pages (2),
 -- longueur (2), somme de contrôle (2) - tout en gros-boutiste.
 -- Aucun cadre n'est créé au chargement : le fichier se charge aussi seul hors du jeu (AzerothCommune = {} puis ce
--- fichier, comme tools/crop_captures.py), pour PagesExport et GrilleExport.
+-- fichier, comme tools/crop_captures.py), pour PagesExport et GrilleExport ; l'espace de noms privé est alors une table neuve.
+local _, ns = ...
+ns = ns or {}
 local lib = AzerothCommune
 
 local floor = math.floor
@@ -98,7 +101,7 @@ end
 local N, CELL, HEADER, BAND = 96, 5, 16, 24
 local PAGE_BYTES = floor((N - 2) * (N - 2) * 3 / 8) - HEADER
 local MAX_PAGES = 100
-lib.EXPORT_N, lib.EXPORT_PAGE_BYTES = N, PAGE_BYTES
+ns.EXPORT_N, ns.EXPORT_PAGE_BYTES = N, PAGE_BYTES -- pour check.lua
 
 local function u16(n) return string.char(floor(n / 256) % 256, n % 256) end
 local function u32(n) return u16(floor(n / 65536) % 65536) .. u16(n % 65536) end
@@ -216,7 +219,7 @@ local function jsonSafe(v, seen)
   seen[v] = nil
   return out
 end
-function lib.JsonSur(v) return jsonSafe(v, {}) end
+function ns.jsonSur(v) return jsonSafe(v, {}) end -- pour check.lua
 
 local busy = false
 function lib.Exporter(value, label)

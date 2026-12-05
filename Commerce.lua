@@ -7,7 +7,7 @@
 --   AzerothCommuneDB.vendors[npc]   : ce que chaque marchand vend, à quel prix, par combien, en stock limité ou non.
 --   AzerothCommuneDB.ecarts[clé]    : les écarts entre un maître ou un marchand vu et la réserve des recettes (#84).
 --   AzerothCommuneDB.taxi[départ]   : prix des vols depuis chaque maître de vol ouvert.
---   AzerothCommuneMarket[maison] : dernier scan complet de l'hôtel des ventes, sous la maison de l'HV (lib.MaisonHV,
+--   AzerothCommuneMarket[maison] : dernier scan complet de l'hôtel des ventes, sous la maison de l'HV (ns.maisonHV,
 --                              « n° de serveur-faction », « 6942-Alliance ») : par objet, le prix unitaire le
 --                              plus bas, la quantité en vente et les paliers de prix les moins chers ; l'historique,
 --                              seulement si aucun fournisseur ne le tient (AuctionDB frais : Fournisseurs.lua).
@@ -47,7 +47,7 @@ end
 
 ---------------------------------------------------------------------------------------------------
 -- Recettes. Sur Forever les métiers passent par l'API moderne C_TradeSkillUI (GetTradeSkillLine n'existe pas). Le
--- relevé de la fenêtre ouverte est dans AzerothCommune.lua (lib:ReleverRecettes) ; la base sauvegarde ce qu'il rend.
+-- relevé de la fenêtre ouverte est dans AzerothCommune.lua (ns.releverRecettes) ; la base sauvegarde ce qu'il rend.
 -- Une fenêtre ne relève qu'un métier : le lot des recettes d'un perso n'est relevé entier (plus peut-être périmé) que
 -- quand chacun de ses métiers a été relevé sous ce build (build noté par métier). Rend le 2e retour attendu par ns.run.
 local function releveRecettes(c)
@@ -64,7 +64,7 @@ end
 -- Rend false si rien n'a été relevé, sinon le 2e retour de ns.run. Sans fiche c (base des recettes souscrite seule) : les
 -- recettes vues seulement.
 local function scanTradeSkill(c)
-  local r, why, prof = lib:ReleverRecettes()
+  local r, why, prof = ns.releverRecettes()
   if why == "liste pas à jour" then ns.retryTrade() return false end
   AzerothCommuneDB.trade_seen = AzerothCommuneDB.trade_seen or {}
   if r or why == "liste vide" then
@@ -75,12 +75,12 @@ local function scanTradeSkill(c)
   AzerothCommuneDB.errors["recipes:" .. r.metier] = r.premiereErreur and (r.illisibles .. " recette(s) illisible(s), ex. " .. r.premiereErreur) or nil
   if not c then return false end
   c.recipes = c.recipes or {}
-  local m = lib:RangerRecettes(c.recipes, r) -- la liste de la fenêtre prime, sans perdre une connue relevée sans elle
+  local m = ns.rangerRecettes(c.recipes, r) -- la liste de la fenêtre prime, sans perdre une connue relevée sans elle
   m.scanned, m.build = ns.now(), ns.build()
   return releveRecettes(c)
 end
 
--- Lu par AzerothCommune:Lire (type « recettes connues ») : les recettes vues et, par perso, ses métiers et recettes connues.
+-- L'accesseur privé des recettes connues : les recettes vues et, par perso, ses métiers et recettes connues.
 ns.lire["recettes connues"] = function()
   local persos, lots = {}, {}
   for k, c in pairs(AzerothCommuneDB.chars) do persos[k], lots[k] = c.recipes, c.recipes and c.lots and c.lots.recipes end
@@ -166,7 +166,7 @@ local function scanKnownRecipes()
   for k, r in pairs(reserveRecettes()) do candidates[k] = r end
   for k, r in pairs(AzerothCommuneDB.recipes) do candidates[k] = r end
   -- ajoute des connues sans rien retirer : relevé partiel, noté une fois fini (il court sur plusieurs images)
-  lib:ReleverRecettesSansFenetre(c.recipes, candidates, function() ns.noterLot("recipes", false, c.lots) end)
+  ns.releverRecettesSansFenetre(c.recipes, candidates, function() ns.noterLot("recipes", false, c.lots) end)
 end
 -- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (Base.lua, #128).
 table.insert(ns.relevesSansContexte or {}, function() safe("recipes_login", scanKnownRecipes) end)
@@ -244,7 +244,7 @@ local function appliquerMaitres(d)
   return n
 end
 
--- Lu par AzerothCommune:Lire (type « base des recettes ») : les recettes vues, puis la réserve pour les objets qu'aucune
+-- L'accesseur privé de la base des recettes (BaseDesRecettes, Questions.lua) : les recettes vues, puis la réserve pour les objets qu'aucune
 -- recette vue ne fabrique. Une recette vue que la réserve connaît aussi en prend la compétence pour l'apprendre (et sa provenance), les seuils
 -- jaune et gris, la source, le prix du patron, le temps de recharge, la condition, le patron et ses marchands, le temps
 -- d'incantation et les outils (la fenêtre de métier ne les donne pas), sur une copie.
@@ -272,7 +272,7 @@ ns.lire["base des recettes"] = function()
   local lot = { marchands = lotMarchands() }
   for f, v in pairs(ns.recettesReserveLot or {}) do lot[f] = v end
   -- ponytail: GetBuildInfo est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
-  lot.provenance, lot.perime = "extrait du client", not (GetBuildInfo and lot.build == lib.Build()) or nil
+  lot.provenance, lot.perime = "extrait du client", not (GetBuildInfo and lot.build == ns.build()) or nil
   return d, lot
 end
 
@@ -489,7 +489,7 @@ end
 local SCAN_COOLDOWN, BATCH, TIERS = 15 * 60, 2000, 60
 local ahOpen, reading, lastRequest, readAt, readI, readN = false, false, nil, nil, 0, 0 -- pas 0 : sous Wine, GetTime() part du lancement du jeu
 
-local function house() return lib.MaisonHV() end
+local function house() return ns.maisonHV() end
 -- ponytail: un HV par royaume et faction ; les HV neutres (gobelins) se mélangent à celui de la faction.
 
 -- rows : { {id, count, buyout}, … } -> { [itemID] = { min, qty, auctions, tiers = { {price, qty}, … } } }
@@ -523,7 +523,7 @@ ns.aggregate = aggregate
 
 -- L'historique (lourd) n'est pas copié quand un fournisseur le tient, frais, pour cet HV (Fournisseurs.lua) ; prix,
 -- quantité, annonces et paliers que le scan vient de voir sont toujours gardés : ils font foi.
-local function historiqueFourni() return not lib:ChampsARelever("cours de l'HV").hist end
+local function historiqueFourni() return not ns.champsARelever("cours de l'HV").hist end
 
 local function readReplicate()
   local n = C_AuctionHouse.GetNumReplicateItems()
@@ -560,7 +560,7 @@ local function readReplicate()
     ns.noterLot("cours de l'HV", true)
     reading, readAt = false, GetTime()
     print(("Azeroth Commune : hôtel des ventes lu, %d enchères. /reload pour l'écrire sur le disque."):format(n))
-    lib:Signaler("cours de l'HV") -- les abonnés de AzerothCommune:QuandReleve("cours de l'HV")
+    ns.signalerReleve("cours de l'HV") -- les rappels de AzerothCommune.QuandChange("Cours" ou "EtatHV")
   end
   step()
 end
@@ -656,10 +656,10 @@ local function requestScan()
   attendre(lastRequest)
 end
 
--- Public : un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la
--- seconde qui suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV
--- fermé, ou au-delà de 3 min sans réponse. Le mode marchand du Négoce retient ses recherches tant que c'est vrai.
-function lib:ScanHVEnAttente()
+-- Un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la seconde qui
+-- suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV fermé, ou au-delà
+-- de 3 min sans réponse. Privé depuis que le Négoce ne retient plus ses recherches (Negoce#80, retour en arrière) : check.lua.
+function ns.scanHVEnAttente()
   if not ahOpen then return false end
   return reading or enAttente() or scanLeft() == 0
 end

@@ -22,9 +22,9 @@ local function controle()
   local m = {}
   for _, nom in ipairs(manque) do m[#m + 1] = nom end
   for _, nom in ipairs(APPELS) do if not _G[nom] then m[#m + 1] = nom end end
-  return lib.Sonder("lettre envoyée", #m == 0 and "crochets posés" or ("manque : " .. table.concat(m, ", ")))
+  return ns.sonder("lettre envoyée", #m == 0 and "crochets posés" or ("manque : " .. table.concat(m, ", ")))
 end
-lib.DeclarerSonde("lettre envoyée", "les appels et événements d'envoi du courrier sont là ; une lettre envoyée a un destinataire (un texte) et des pièces jointes (objet et quantité, des nombres)",
+ns.declarerSonde("lettre envoyée", "les appels et événements d'envoi du courrier sont là ; une lettre envoyée a un destinataire (un texte) et des pièces jointes (objet et quantité, des nombres)",
   function(nom, objets)
     if nom == "crochets posés" then return true end
     if type(nom) ~= "string" or nom == "" or nom:find("^manque : ") or type(objets) ~= "table" then return false end
@@ -44,7 +44,7 @@ end
 local function compter(l)
   local objets = {}
   for i, it in ipairs(l.items) do objets[i] = { id = it.id, count = it.count } end
-  lib.Sonder("lettre envoyée", l.nom, objets)
+  ns.sonder("lettre envoyée", l.nom, objets)
   for _, o in ipairs(objets) do -- comme l'achat : une lettre mal formée n'est ni écrite ni annoncée
     if type(o.id) ~= "number" or type(o.count) ~= "number" then return end
   end

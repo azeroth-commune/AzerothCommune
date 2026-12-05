@@ -1,19 +1,20 @@
 -- Bouton du scan complet sur l'HV (l'attente des 15 min dessus, comme AuctionDB) dans wow-ui-sim.
-local lib = AzerothCommune
-lib:Souscrire("cours de l'HV")
+local lib, ns = AzerothCommune, AzerothCommuneTest.ns
+lib.EtatHV() -- la question souscrit au cours de l'HV : son relevé est fait
 
 test("à l'ouverture de l'HV, le bouton du scan est sur la fenêtre et dit son état", function()
     C_AddOns.LoadAddOn("Blizzard_AuctionHouseUI")
     assertNotNil(AuctionHouseFrame)
-    local m = AzerothCommuneMarket[lib.MaisonHV()]
-    AzerothCommuneMarket[lib.MaisonHV()] = { time = time() - 60, items = {} } -- scanné il y a 1 min
+    local m = AzerothCommuneMarket[ns.maisonHV()]
+    AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 60, items = {} } -- scanné il y a 1 min
     FireEvent("AUCTION_HOUSE_SHOW")
     local b = AzerothCommuneScanHV
     assertNotNil(b)
     assertEquals(AuctionHouseFrame, b:GetParent())
-    assertEquals("Scan dans 14:00", b:GetText())
+    -- 14:00, ou 13:59 si l'horloge du jeu a passé une seconde depuis le scan posé (le chargement de l'HV peut la prendre)
+    assertTrue(b:GetText() == "Scan dans 14:00" or b:GetText() == "Scan dans 13:59", b:GetText())
     assertEquals(false, b:IsEnabled())
-    AzerothCommuneMarket[lib.MaisonHV()] = { time = time() - 3600, items = {} }
+    AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 3600, items = {} }
     b:GetScript("OnUpdate")(b, 1)
     assertEquals("Scanner l'HV", b:GetText())
     assertEquals(true, b:IsEnabled())
@@ -26,15 +27,15 @@ test("à l'ouverture de l'HV, le bouton du scan est sur la fenêtre et dit son �
     assertEquals("Recharger · 15:00", b:GetText())
     assertEquals(true, b:IsEnabled())
     assertEquals("reload", b.action)
-    AzerothCommuneMarket[lib.MaisonHV()] = m
+    AzerothCommuneMarket[ns.maisonHV()] = m
     FireEvent("AUCTION_HOUSE_CLOSED")
 end)
 
 -- #122 : le serveur tarde (2 min 20 le 30/11/2026) : la demande attend sa réponse jusqu'à 3 min, le bouton reste sur
--- « 1/2 Demande… », ScanHVEnAttente() le dit au Négoce, et aucun message ne conseille de recharger.
+-- « 1/2 Demande… », ns.scanHVEnAttente() le dit, et aucun message ne conseille de recharger.
 test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de /reload", function()
     local gt0, after0, rep0, print0 = GetTime, C_Timer.After, C_AuctionHouse.ReplicateItems, print
-    local m0, d0 = AzerothCommuneMarket[lib.MaisonHV()], AzerothCommuneDB.scanDemande
+    local m0, d0 = AzerothCommuneMarket[ns.maisonHV()], AzerothCommuneDB.scanDemande
     local h, minuteurs, dits, demandes = gt0() + 100000, {}, {}, 0
     GetTime = function() return h end
     C_Timer.After = function(d, fn) minuteurs[#minuteurs + 1] = { d, fn } end
@@ -44,11 +45,11 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         for i = #minuteurs, 1, -1 do local t = minuteurs[i]; if t[1] == d then table.remove(minuteurs, i); t[2]() end end
     end
     local ok, err = pcall(function()
-        AzerothCommuneMarket[lib.MaisonHV()] = { time = time() - 3600, items = {} }
+        AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 3600, items = {} }
         AzerothCommuneDB.scanDemande = time() - 3600
-        assertEquals(false, lib:ScanHVEnAttente()) -- HV fermé
+        assertEquals(false, ns.scanHVEnAttente()) -- HV fermé
         FireEvent("AUCTION_HOUSE_SHOW")
-        assertEquals(true, lib:ScanHVEnAttente()) -- scan dû, la demande part dans la seconde
+        assertEquals(true, ns.scanHVEnAttente()) -- scan dû, la demande part dans la seconde
         local t0 = h
         ecouler(1)
         assertEquals(1, demandes)
@@ -58,9 +59,9 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         h = t0 + 150
         b:GetScript("OnUpdate")(b, 1)
         assertEquals("1/2 Demande… 150 s", b:GetText())
-        assertEquals(true, lib:ScanHVEnAttente())
+        assertEquals(true, ns.scanHVEnAttente())
         h = t0 + 180; ecouler(180)
-        assertEquals(false, lib:ScanHVEnAttente())
+        assertEquals(false, ns.scanHVEnAttente())
         b:GetScript("OnUpdate")(b, 1)
         assertEquals(false, b:GetText():find("Demande", 1, true) ~= nil)
         assertEquals(true, dits[#dits]:find("rouvre l'HV dans 15 min", 1, true) ~= nil)
@@ -68,19 +69,19 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         FireEvent("AUCTION_HOUSE_CLOSED")
         -- la réponse arrive : plus en attente
         h = t0 + 2000
-        AzerothCommuneMarket[lib.MaisonHV()] = { time = time() - 3600, items = {} }
+        AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 3600, items = {} }
         AzerothCommuneDB.scanDemande = time() - 3600
         FireEvent("AUCTION_HOUSE_SHOW")
         ecouler(1)
-        assertEquals(true, lib:ScanHVEnAttente())
+        assertEquals(true, ns.scanHVEnAttente())
         local nb = C_AuctionHouse.GetNumReplicateItems
         C_AuctionHouse.GetNumReplicateItems = function() return 0 end
         FireEvent("REPLICATE_ITEM_LIST_UPDATE")
         C_AuctionHouse.GetNumReplicateItems = nb
-        assertEquals(false, lib:ScanHVEnAttente())
+        assertEquals(false, ns.scanHVEnAttente())
         FireEvent("AUCTION_HOUSE_CLOSED")
     end)
     GetTime, C_Timer.After, C_AuctionHouse.ReplicateItems, print = gt0, after0, rep0, print0
-    AzerothCommuneMarket[lib.MaisonHV()], AzerothCommuneDB.scanDemande = m0, d0
+    AzerothCommuneMarket[ns.maisonHV()], AzerothCommuneDB.scanDemande = m0, d0
     assert(ok, err)
 end)

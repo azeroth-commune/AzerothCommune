@@ -48,7 +48,7 @@ local function familierAvec(r)
     local function fn(v) recu[#recu + 1] = v == nil and "nil" or v end
     avec(jeu(r), function()
         assertTrue(AzerothCommune:Suivre("familier", fn))
-        AzerothCommune:NePlusSuivre("familier", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("familier", fn)
     end)
     assertEquals(1, #recu, "rappelé une fois, tout de suite, même pour nil")
     return recu[1]
@@ -84,7 +84,7 @@ test("familier : rappelé quand le lancement automatique du Grondement change (P
         r.grondement = false
         FireEvent("PET_BAR_UPDATE")
         assertEquals(false, recu[2].grondement)
-        AzerothCommune:NePlusSuivre("familier", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("familier", fn)
     end)
 end)
 
@@ -111,7 +111,7 @@ test("familier : nil quand le jeu ne dit rien, et nil pour chaque réponse qui n
         local recu
         local function fn(v) recu = v end
         assertTrue(AzerothCommune:Suivre("familier", fn))
-        AzerothCommune:NePlusSuivre("familier", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("familier", fn)
         assertEquals(true, recu.present)
         assertNil(recu.humeur, "C_PetInfo absent : humeur inconnue")
     end)
@@ -136,7 +136,7 @@ test("familier : rappelé au changement (événements du familier), pas sans cha
         r.la, r.nourritures = true, { "Viande", "Pain" }
         FireEvent("PET_UI_UPDATE")
         assertEquals("Viande, Pain", table.concat(recu[4].nourritures, ", "))
-        assertTrue(AC:NePlusSuivre("familier", fn))
+        assertTrue(AzerothCommuneTest.ns.nePlusSuivre("familier", fn))
         r.humeur = 1
         FireEvent("UNIT_HAPPINESS", "pet")
         assertEquals(4, #recu, "plus suivi : plus rappelé")
@@ -160,7 +160,7 @@ test("familier relu tout seul tant qu'il est suivi (la mort n'a pas d'événemen
         r.mort = true
         relectures[1].fn()
         assertEquals(true, recu[2].mort)
-        AC:NePlusSuivre("familier", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("familier", fn)
         assertTrue(relectures[1].arrete, "relecture arrêtée sans suivi")
     end)
 end)
@@ -174,7 +174,7 @@ test("sans suivi du familier, le socle n'écoute pas ses événements", function
         avec(jeu { la = true, mort = false }, function()
             local fn = function() end
             assertTrue(AzerothCommune:Suivre("familier", fn))
-            AzerothCommune:NePlusSuivre("familier", fn)
+            AzerothCommuneTest.ns.nePlusSuivre("familier", fn)
         end)
     end)
     methodes.RegisterEvent = reg

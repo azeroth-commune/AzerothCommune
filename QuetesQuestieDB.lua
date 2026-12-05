@@ -22,7 +22,7 @@ local lib = AzerothCommune
 local CONTRAT = 4 -- la version du contrat de QuestieDB contre laquelle ce fichier est écrit
 
 -- La sonde n'a de contexte qu'une lecture de la base avec QuestieDB présent : « pas encore vue » sans lui.
-lib.DeclarerSonde("QuestieDB", "LibQuestieDB.RequireContract(" .. CONTRAT .. ") accepte le contrat et sa base se lit sans erreur",
+ns.declarerSonde("QuestieDB", "LibQuestieDB.RequireContract(" .. CONTRAT .. ") accepte le contrat et sa base se lit sans erreur",
   function(ok) return ok == true end)
 
 -- { [questID] = { nom, zone, niveau, niveau_requis, races, classes, prerequis, prerequis_un, suites, amorces, objet,
@@ -179,7 +179,7 @@ function ns.quetesQuestieDB()
         ok, construite = pcall(construireBase, q, faction)
         if not ok then raison = construite end
       end
-      lib.Sonder("QuestieDB", ok, not ok and raison or nil)
+      ns.sonder("QuestieDB", ok, not ok and raison or nil)
       if ok then
         local meta = C_AddOns and C_AddOns.GetAddOnMetadata
         base, lot = construite, { provenance = "autre add-on", source = "QuestieDB",

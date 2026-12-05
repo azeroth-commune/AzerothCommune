@@ -32,7 +32,7 @@ local function lire(r)
     local recu, fn = suiveur()
     avec(jeu(r), function()
         assertTrue(AzerothCommune:Suivre("déplacement", fn))
-        AzerothCommune:NePlusSuivre("déplacement", fn)
+        AzerothCommuneTest.ns.nePlusSuivre("déplacement", fn)
     end)
     assertEquals(1, #recu, "rappelé une fois, tout de suite")
     if recu[1] ~= "nil" then return recu[1] end
@@ -81,7 +81,7 @@ test("déplacement : relu au début et à la fin d'un déplacement, écoutés se
             r.bouge = false
             FireEvent("PLAYER_STOPPED_MOVING")
             assertEquals(false, recu[3])
-            assertTrue(AC:NePlusSuivre("déplacement", fn))
+            assertTrue(AzerothCommuneTest.ns.nePlusSuivre("déplacement", fn))
             assertTrue(contient(notes, "-PLAYER_STARTED_MOVING") and contient(notes, "-PLAYER_STOPPED_MOVING"),
                 table.concat(notes, " "))
             r.bouge = true
@@ -103,7 +103,7 @@ test("déplacement : l'événement fait foi, même si IsPlayerMoving répond enc
         r.bouge = true
         FireEvent("PLAYER_STOPPED_MOVING") -- IsPlayerMoving dit encore oui
         assertEquals(false, recu[3])
-        assertTrue(AC:NePlusSuivre("déplacement", fn))
+        assertTrue(AzerothCommuneTest.ns.nePlusSuivre("déplacement", fn))
     end)
     assertEquals(true, lire { bouge = true }, "un nouveau suivi relit IsPlayerMoving")
 end)

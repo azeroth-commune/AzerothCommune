@@ -40,7 +40,7 @@ local function lire(lecture, jeu)
     local recu, fn = suiveur()
     avec(jeu, function()
         assertTrue(AzerothCommune:Suivre(lecture, fn))
-        AzerothCommune:NePlusSuivre(lecture, fn)
+        AzerothCommuneTest.ns.nePlusSuivre(lecture, fn)
     end)
     assertEquals(1, #recu, "rappelé une fois, tout de suite")
     if recu[1] ~= "nil" then return recu[1] end
@@ -109,7 +109,7 @@ test("munitions : relues aux changements de sacs et d'équipement, écoutés seu
             r.utilise = false
             FireEvent("PLAYER_EQUIPMENT_CHANGED", 18, false)
             assertEquals(false, recu[3])
-            assertTrue(AC:NePlusSuivre("munitions", fn))
+            assertTrue(AzerothCommuneTest.ns.nePlusSuivre("munitions", fn))
             assertTrue(contient(notes, "-BAG_UPDATE") and contient(notes, "-UNIT_INVENTORY_CHANGED"), table.concat(notes, " "))
             r.utilise = true
             FireEvent("BAG_UPDATE", 4)
@@ -208,7 +208,7 @@ test("aspect : relu à UNIT_AURA du joueur seulement, et à la fin du combat ; �
             r.combat = false
             FireEvent("PLAYER_REGEN_ENABLED")
             assertEquals("aucun", recu[4])
-            assertTrue(AC:NePlusSuivre("aspect", fn))
+            assertTrue(AzerothCommuneTest.ns.nePlusSuivre("aspect", fn))
             assertTrue(contient(notes, "-UNIT_AURA") and contient(notes, "-PLAYER_REGEN_ENABLED"), table.concat(notes, " "))
             r.actif = 13163
             FireEvent("UNIT_AURA", "player")

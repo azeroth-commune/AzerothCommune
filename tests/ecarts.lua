@@ -12,7 +12,7 @@ end
 
 test("écarts : un maître simulé qui contredit la réserve est noté, et la donnée du joueur l'emporte", function()
     local lib = AzerothCommune
-    assertTrue(lib:Souscrire("maîtres de métier"))
+    lib.MaitresDuMetier("Forge") -- la question souscrit aux maîtres de métier : TRAINER_SHOW est relevé
     local PNJ, guid = 99984, UnitGUID
     -- Ceinture runique en cuivre (2666, Forge, objet 2857) enseignée à la compétence 1 : la plus basse, elle gagne sur tout
     -- maître déjà relevé ; la réserve dit autre chose (45 par la règle du décalage le 24/11).
@@ -35,7 +35,7 @@ test("écarts : un maître simulé qui contredit la réserve est noté, et la do
     assertTrue(ecart.attendu ~= 1, "attendu : " .. tostring(ecart.attendu))
     assertEquals(1, ecart.vu)
     assertType("string", ecart.date)
-    local base = lib:Lire("base des recettes")
+    local base = lib.BaseDesRecettes()
     assertEquals(1, base[2666].level)
     assertEquals("relevé direct", base[2666].level_provenance)
     -- Rien ne reste pour les tests suivants (le maître simulé et son écart, dans la base).

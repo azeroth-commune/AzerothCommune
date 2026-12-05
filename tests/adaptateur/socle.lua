@@ -229,7 +229,7 @@ function AC.remplir(d)
     end
   end
   if d.cours then
-    local h = assert(lib.MaisonHV(), "remplir{ cours } : pas de maison de l'HV (UnitGUID, UnitFactionGroup)")
+    local h = assert(ns.maisonHV(), "remplir{ cours } : pas de maison de l'HV (UnitGUID, UnitFactionGroup)")
     AzerothCommuneMarket[h] = { scanned = d.scan or date("%Y-%m-%d %H:%M:%S"), time = time(), items = copie(d.cours) }
   end
   if d.marchands then

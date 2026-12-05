@@ -86,7 +86,7 @@ local function hv()
   local img = ns.image()
   if img.lignes == nil then
     local d, lot = ns.lire["cours de l'HV"]()
-    local r, lotHV = lib:LireParFournisseurs("cours de l'HV", d, lot)
+    local r, lotHV = ns.lireParFournisseurs("cours de l'HV", d, lot)
     img.lignes, img.objetHV, img.lotHV = {}, r and r.objet, r and lotHV
   end
   return img
@@ -110,16 +110,47 @@ function lib.EtatHV()
   return { scan = lot and lot.scan and lot.scan.scanned, fournisseur = lot and lot.fournisseur }
 end
 
--- Prix d'achat. La forme d'avant (lib:PrixAchat(id, qty, hv, marchands), AzerothCommune.lua) fait le calcul ; la question lui
--- passe la ligne de l'HV et les prix des marchands gardés le temps d'une image.
--- ponytail: un appel par « : » (premier argument : le global) garde l'ancienne forme ; #129 la retire.
-local ancien = lib.PrixAchat
-function lib.PrixAchat(id, qty, ...)
-  if id == lib then return ancien(id, qty, ...) end
-  ns.poser("PrixAchat")
+-- Prix d'achat (langage commun de l'atelier) : ce que coûtent qty objets, au moins cher entre les marchands et l'HV.
+-- Marchands : { [itemID] = prix unitaire } du marchand le moins cher, payé en or, hors stock limité (vu en jeu, ou d'après
+-- cMaNGOS pour la base générée, #82), gardé le temps d'une image (la liste des marchands est refaite à chaque lecture).
+-- À l'HV : palier par palier au dernier scan, sinon le prix le plus bas d'un fournisseur sans paliers (Auctionator) ; plus
+-- que les paliers gardés : le reste au prix du dernier palier (partiel si l'HV n'en a pas assez).
+local function prixMarchands()
   local img = ns.image()
-  img.marchands = img.marchands or lib:PrixMarchands()
-  return ancien(lib, id, qty, { [id] = lib.Cours(id) }, img.marchands)
+  if img.marchands then return img.marchands end
+  local best = {}
+  for _, v in pairs((ns.lire.marchands()) or {}) do
+    for _, it in ipairs(v.items or {}) do
+      if it.id and it.price and it.price > 0 and not it.limited and not it.cost_items then
+        local unit = it.price / math.max(1, it.stack or 1)
+        if not best[it.id] or unit < best[it.id] then best[it.id] = unit end
+      end
+    end
+  end
+  img.marchands = best
+  return best
+end
+
+function lib.PrixAchat(id, qty)
+  ns.poser("PrixAchat")
+  local v, m = prixMarchands()[id], lib.Cours(id)
+  local ah, partiel
+  if m and not m.tiers and m.min then
+    ah, partiel = m.min * qty, m.qty ~= nil and m.qty < qty
+  elseif m and m.tiers and #m.tiers > 0 then
+    ah, partiel = 0, false
+    local reste = qty
+    for _, t in ipairs(m.tiers) do
+      local pris = math.min(reste, t.qty)
+      ah, reste = ah + pris * t.price, reste - pris
+      if reste <= 0 then break end
+    end
+    if reste > 0 then -- plus que les paliers gardés : le reste au prix du dernier palier
+      ah, partiel = ah + reste * m.tiers[#m.tiers].price, (m.qty or 0) < qty
+    end
+  end
+  if v and (not ah or v * qty <= ah) then return v * qty, "marchand" end
+  if ah then return ah, "HV", partiel end
 end
 
 -- Dépôt d'une annonce : taux mesuré à l'HV (AzerothCommuneDB.deposit.rate24, qui est le taux pour 8 h : Commerce.lua ; 20 %
@@ -160,8 +191,8 @@ function lib.BaseDesQuetes()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé, lib:Signaler).
--- ponytail: seuls ces deux relevés signalent (comme QuandReleve) ; un autre type signalera quand une question en aura besoin.
+-- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé,
+-- ns.signalerReleve). ponytail: seuls ces deux relevés signalent ; un autre type signalera quand une question en aura besoin.
 local SIGNAL = { Metiers = "métiers et compétences", Cours = "cours de l'HV", EtatHV = "cours de l'HV" }
 function lib.QuandChange(question, fn)
   local t = SIGNAL[question]

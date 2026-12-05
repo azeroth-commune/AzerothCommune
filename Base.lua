@@ -1,6 +1,6 @@
 -- Azeroth Commune, la base (l'ex-GameData) : les données relevées du jeu, scannées en jouant, écrites dans les
 -- SavedVariables (WTF/Account/<COMPTE>/SavedVariables/AzerothCommune.lua, au /reload ou à la déconnexion). Privée : les
--- add-ons la lisent par AzerothCommune:Lire, jamais ses tables.
+-- add-ons la lisent par les questions du socle (Questions.lua), jamais ses tables.
 --   AzerothCommuneDB.chars[GUID]      : chaque perso, sous son GUID (UnitGUID, LibCommune#19), avec son nom
 --                                       (« Prénom Nom ») ; fiche, équipement, sacs, banque, courrier, monnaies,
 --                                       réputations, métiers, compétences, recettes connues, quêtes.
@@ -20,10 +20,9 @@ local lib = AzerothCommune -- personnage, royaume, faction, sacs : relevés et s
 
 local function now() return date("%Y-%m-%d %H:%M:%S") end
 
--- Le lot d'un relevé fait maintenant, par le socle en jeu.
-local function build() return tonumber((select(2, GetBuildInfo()))) end
+-- Le lot d'un relevé fait maintenant, par le socle en jeu (ns.build : le build du client, sondé, AzerothCommune.lua).
 local function lot()
-  return { provenance = "relevé direct", build = build(), version = (GetBuildInfo()), date = now() }
+  return { provenance = "relevé direct", build = ns.build(), version = (GetBuildInfo()), date = now() }
 end
 -- Note un relevé dans le lot nom de lots (AzerothCommuneDB.lots par défaut). entier : le relevé remplace tout le lot ; sinon il
 -- n'en remplace qu'une partie (un marchand, un objet…) et un lot figé sous un autre build reste peut-être périmé, avec sa
@@ -35,10 +34,7 @@ local function noterLot(nom, entier, lots)
   if l and not l.perime then l.date = now() return end -- ponytail: un lot de la base est toujours un relevé direct
   lots[nom] = lot()
 end
-ns.build, ns.lot, ns.noterLot = build, lot, noterLot
-
--- Sacs et banque : lus par AzerothCommune.Conteneurs (avec les liens), seule lecture des sacs des add-ons.
-local function containers(filtre) return lib.Conteneurs(lib[filtre]) end
+ns.lot, ns.noterLot = lot, noterLot
 
 -- Lisible à tout moment hors combat : à la connexion, puis toutes les 60 s.
 local scan = {}
@@ -62,7 +58,7 @@ function scan.equipped() -- 0 = munitions, 1-19 = équipement
   return t
 end
 
-function scan.bags() return containers("EstSac") end
+function scan.bags() return lib.Conteneurs(lib.EstSac) end -- sacs et banque : la seule lecture des sacs, avec les liens
 
 -- ponytail: monnaies, réputations et recettes repliées sous un en-tête ne sont pas lues (les déplier
 -- toucherait à l'interface du joueur) ; déplie-les une fois si une ligne manque.
@@ -122,7 +118,7 @@ function scan.quests_done() return C_QuestLog.GetAllCompletedQuestIDs() end
 -- Lisibles seulement fenêtre ouverte : lancées par les événements plus bas.
 local window = {}
 
-function window.bank() return containers("EstBanque") end
+function window.bank() return lib.Conteneurs(ns.estBanque) end
 
 function window.mail()
   local t = {}
@@ -185,7 +181,7 @@ local function scanAll()
   for name, fn in pairs(scan) do run(name, fn) end
 end
 
--- Gain de compétence (SKILL_LINES_CHANGED, #69) : les métiers relus tout de suite, puis signalés (QuandReleve), en combat
+-- Gain de compétence (SKILL_LINES_CHANGED, #69) : les métiers relus tout de suite, puis signalés (QuandChange), en combat
 -- aussi (un bandage, un dépeçage, une récolte y font monter un métier ; deux petites listes à relire). Pas avant la
 -- connexion ni pendant un chargement, où le jeu rend une liste de métiers vide : rien n'est écrasé, le relevé des 60 s suit.
 -- ponytail: un événement par gain, parfois plusieurs (et jusqu'à 30 quand un add-on déplie les en-têtes) : relu à chaque fois.
@@ -194,7 +190,7 @@ local function metiersChanges()
   if not connecte or not next({ GetProfessions() }) then return end
   run("professions", scan.professions)
   run("skills", scan.skills)
-  lib:Signaler("métiers et compétences")
+  ns.signalerReleve("métiers et compétences")
 end
 ns.metiersChanges = metiersChanges
 
@@ -354,7 +350,7 @@ end)
 -- HV en lignes compactes (65 pages en JSON complet avec l'historique, le 18/11/2026) : le dernier scan de ton HV,
 -- une ligne par objet « id,min,quantité,enchères,prix:qté prix:qté prix:qté » (3 premiers paliers).
 local function exportHV()
-  local h = lib.MaisonHV()
+  local h = ns.maisonHV()
   local m = AzerothCommuneMarket[h]
   if not m then return { hv = h, absent = true } end
   local lines = {}
