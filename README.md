@@ -58,13 +58,44 @@ les réglages fusionnés et le bouton de minicarte commun. Issu de la fusion de 
 | `Achats.lua`, `Lettres.lua` | l'achat immédiat de l'HV et la lettre envoyée à l'un de tes personnages, comptés au courrier relevé dès la confirmation du jeu ; `QuandAchatHV`, `QuandLettreEnvoyee` |
 | `Fournisseurs.lua` | cours de l'HV par le scan du socle et les autres add-ons (Auctionator, TSM, AuctionDB) |
 | `Base.lua`, `Commerce.lua`, `Souscriptions.lua` | la base (l'ex-GameData) : relevés des persos, des objets, du commerce, souscriptions, lots ; `/ac` |
+| `Questions.lua` | les questions aux données relevées (`Inventaire`, `Metiers`, `QuiSaitFabriquer`, `Cours`, `EtatHV`, `PrixAchat`, `Depot`, `BaseDesRecettes`, `BaseDesQuetes`, `QuandChange`) ; les autres sont à côté de leur code (#128) |
+| `tests/adaptateur/socle.lua` | l'adapter de test : remplit le socle en forme des réponses pour les tests des add-ons (luajit et simulateur) ; jamais dans la TOC ni dans le zip |
 | `VendorData.lua` | généré par `tools/build_vendor_data.py` de l'atelier (qui vend quoi : Fabrikao pour les patrons des recettes, QuestieDB pour le reste ; stock limité : cMaNGOS ; tous GPL-3.0 ; prix, lots, reventes et piles : client Forever) : commité (le socle est sous GPL-3.0) |
 | `CatalogueObjets.lua` | le catalogue des objets du jeu (identifiant, nom, qualité), privé au socle : généré par `tools/build_item_catalog.py` de l'atelier depuis la table ItemSparse du client Forever, commité (le socle est sous GPL-3.0) ; sans lui, le type « objets » rend les seuls objets relevés |
 | `QuetesQuestieDB.lua` | la base des quêtes en direct depuis QuestieDB quand il est installé (dépendance facultative, `## OptionalDeps: QuestieDB`) et accepte le contrat 4 : son API publique, mise à la forme de la réserve pour la faction du perso connecté |
 | `QuetesReserve.lua` | la réserve de la base des quêtes, privée au socle : la sortie de `QuetesQuestieDB.lua` sur QuestieDB (GPL-3.0), une fois par faction, au simulateur (`tools/reserve_quetes.sh` de l'atelier, régénérée à chaque publication), commitée ; un texte par faction (Alliance, Horde : les siennes et celles des deux factions), compilé seulement quand la réserve est retenue |
 | `RecettesReserve.lua` | la réserve de la base des recettes, privée au socle : générée par `tools/build_recipe_data_client.py` de l'atelier depuis les tables du client Forever et ses correctifs en cache, commitée (le socle est sous GPL-3.0) ; sans elle, la base des recettes rend les seules recettes vues |
 
-## Accès aux données relevées
+## Les questions
+
+Les données relevées se lisent par des questions (ADR 0005 de l'atelier, #128) : des fonctions simples du global, appelées
+avec un point, qui répondent en mots du langage commun, jamais avec les tables de stockage du socle. Poser une question
+souscrit à ses types de données : rien à déclarer. Une réponse calculée est une copie ; la base des recettes, la base des
+quêtes et les lignes de `Cours` sont les vraies tables, en lecture seule. La liste complète et la forme de chaque réponse :
+l'en-tête d'`AzerothCommune.lua`.
+
+```lua
+local AC = AzerothCommune
+AC.Inventaire(guid)        -- { [itemID] = { sacs, banque, courrier, equipe } } ; nil = le connecté (sacs à l'instant)
+AC.Metiers(guid)           -- { [métier] = { rang, max, connues = { [clé] = true } ou nil } }
+AC.QuiSaitFabriquer(clé)   -- { GUID, … }, le connecté d'abord
+AC.Cours(id)               -- { min, qty, tiers } : la ligne de ton HV (scan du socle, sinon Auctionator, TSM, AuctionDB)
+AC.EtatHV()                -- { scan, fournisseur }
+AC.PrixAchat(id, qty)      -- coût, « marchand » ou « HV », partiel
+AC.Depot(id, qty, heures)  -- le dépôt d'une annonce (2, 8 ou 24 h)
+AC.Personnage(guid)        -- { guid, nom, niveau, faction } ; AC.Personnages() ; AC.MonPersonnage("Prénom")
+AC.Objet(id)               -- { nom, lien, prixRevente } ; AC.TrouverObjet(texte) ; AC.ChercherObjets(texte, max)
+AC.BaseDesRecettes()       -- { [clé] = recette } ; AC.BaseDesQuetes() : { [questID] = quête }
+AC.MaitresDuMetier(métier) -- { { pnj, nom, carte, x, y, faction, services }, … }
+AC.QuandChange("Metiers", function(question) end) -- aussi « Cours », « EtatHV »
+```
+
+Les lignes de l'HV et les prix des marchands sont gardés le temps d'une image (mille prix dans un calcul, sans saccade),
+vidés à chaque relevé.
+
+## Accès aux données relevées d'avant les questions
+
+En place jusqu'à #129, qui le retire une fois les add-ons passés aux questions.
 
 ```lua
 local AC = AzerothCommune
@@ -400,3 +431,14 @@ add-ons :
   n'appelle LibStub ni GameDataAPI. Avec des dossiers en arguments (`luajit AzerothCommune/check.lua Handshake Negoce
   BeAGoodPal/BeAGoodPal`), que leurs fichiers chargés n'appellent plus `LibStub("LibCommune-1.0")` ni `GameDataAPI`.
 - `tools/sim.sh test AzerothCommune` (atelier) : les tests de `tests/` dans le simulateur (jamais dans la TOC).
+
+Les tests d'un add-on remplissent le socle par l'adapter de test, en forme des réponses de ses questions, sans écrire dans
+ses SavedVariables (mode d'emploi complet en tête de `tests/adaptateur/socle.lua`) :
+
+```lua
+-- luajit, dans <AddOn>/check.lua (depuis le dossier des add-ons) : le socle chargé comme le jeu, bouchons WoW qui manquent
+local AC = dofile("AzerothCommune/tests/adaptateur/socle.lua")
+-- simulateur : tools/sim.sh test <AddOn> le monte ; local AC = AzerothCommuneTest (chaque test repart de l'état d'origine)
+AC.remplir{ inventaires = { [AC.moi()] = { [2772] = { sacs = 20 } } }, cours = { [2772] = { min = 95, qty = 40 } } }
+assert(AzerothCommune.Inventaire()[2772].sacs == 20)
+```
