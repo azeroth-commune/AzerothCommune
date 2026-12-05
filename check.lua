@@ -37,7 +37,7 @@ local interdits = appelsInterdits("AzerothCommune", { "LibStub", "GameDataAPI", 
   "costCommand", "openCraftWindow", "SLASH_GAMEDATA", "GameDataDB", "GameDataItems", "GameDataMarket",
   "Handshake", "Negoce", "BeAGoodPal", "GameContext", "Compagnie" })
 assert(#interdits == 0, "dans le socle : " .. table.concat(interdits, ", "))
-assert(#fichiersCharges("AzerothCommune") == 18, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119)")
+assert(#fichiersCharges("AzerothCommune") == 19, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
 local nos = {}
 for _, dossier in ipairs(arg or {}) do
   for _, x in ipairs(appelsInterdits(dossier, { 'LibStub("LibCommune-1.0"', "GameDataAPI" })) do nos[#nos + 1] = x end
@@ -1008,7 +1008,9 @@ function verifierGlobalDocumente(lib)
     Lire LireParFournisseurs MaisonHV NomObjet PagesExport Personnage PrixAchat PrixMarchands QuandReleve RangerRecettes
     Regrouper RelancerSondes ReleverRecettes ReleverRecettesSansFenetre RetenirObjet Royaume Signaler Sonder Sondes
     Souscrire Tableau TrierLignes TrouverObjet fournisseurs provenances regroupes types captureDansLesFenetres
-    MaitresDuMetier Ecarts RechercheObjets RecevoirObjet Suivre NePlusSuivre PVDuFamilier Arbre PlacerArbre ScanHVEnAttente]]):gmatch("%S+") do
+    MaitresDuMetier Ecarts RechercheObjets RecevoirObjet Suivre NePlusSuivre PVDuFamilier Arbre PlacerArbre ScanHVEnAttente
+    Inventaire Metiers QuiSaitFabriquer Cours EtatHV Depot Personnages MonPersonnage Objet BaseDesRecettes BaseDesQuetes
+    QuandChange]]):gmatch("%S+") do
     documentes[nom] = true
   end
   for k in pairs(lib) do assert(documentes[k], "sur le global, ni public ni documenté : " .. tostring(k)) end

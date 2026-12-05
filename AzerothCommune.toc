@@ -23,6 +23,7 @@ QuetesQuestieDB.lua
 CatalogueObjets.lua
 Commerce.lua
 Souscriptions.lua
+Questions.lua
 VendorData.lua
 Combat.lua
 Retour.lua

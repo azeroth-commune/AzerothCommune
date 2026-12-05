@@ -2,7 +2,54 @@
 -- tous les autres. Son API publique est le global AzerothCommune (ce fichier le crée, les autres fichiers du socle le
 -- complètent) ; l'intérieur de l'ex-GameData (scans, rangement en base) reste dans l'espace de noms privé, ns.
 --
--- Accès aux données relevées, deux gestes :
+-- Les questions (ADR 0005 de l'atelier, #128) : la façon de lire les données relevées. Fonctions simples du global, appelées
+-- avec un point (AC.Inventaire(guid)) ; réponses en mots du langage commun, jamais les tables de stockage du socle. Une réponse
+-- calculée est une copie ; la base des recettes, la base des quêtes et les lignes de Cours sont les vraies tables, en lecture
+-- seule par contrat. Poser une question souscrit à ses types de données (au plus une fois par session et par type, la date
+-- renouvelée) ; une toute première souscription lance aussitôt les relevés sans contexte (sacs, fiche, métiers, recettes
+-- connues sans fenêtre). Le personnage connecté a le guid nil (ou le sien).
+--   AC.Inventaire(guid)        -> { [itemID] = { sacs, banque, courrier, equipe } } (des nombres, 0 sans) ; le connecté : ses
+--                                 sacs lus à l'instant ; le reste, et les autres personnages, au dernier relevé (la banque à la
+--                                 dernière visite, le courrier à la dernière boîte ouverte, complété des achats à l'HV et des
+--                                 lettres envoyées) ; nil pour un autre personnage jamais relevé (Questions.lua).
+--   AC.Metiers(guid)           -> { [métier] = { rang, max, connues } } : le rang et le plafond, le meilleur des deux relevés
+--                                 (« métiers et compétences », fenêtre du métier) ; connues = { [clé de recette] = true }, nil quand
+--                                 aucune recette de ce métier n'est relevée (fenêtre jamais ouverte, et rien trouvé sans elle) ;
+--                                 nil pour un personnage jamais relevé (Questions.lua).
+--   AC.QuiSaitFabriquer(clé)   -> { GUID, … } : mes personnages qui connaissent cette recette, le connecté d'abord, puis par nom ;
+--                                 {} sans personne (Questions.lua).
+--   AC.Cours(id)               -> { min, qty, tiers = { { price, qty }, … } } : la ligne de ton HV, celle du dernier scan du
+--                                 socle (absent de ce scan : { qty = 0 }, plus en vente), à défaut celle d'un fournisseur
+--                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (Questions.lua).
+--   AC.EtatHV()                -> { scan, fournisseur } : la date lisible du dernier scan du socle pour ton HV (nil sans), le
+--                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (Questions.lua).
+--   AC.PrixAchat(id, qty)      -> coût, source (« marchand » ou « HV »), partiel : le prix d'achat (langage commun), au moins
+--                                 cher entre les marchands et l'HV (palier par palier au dernier scan, le reste au dernier palier
+--                                 si l'HV n'en a pas assez : partiel) ; nil si ni marchand ni HV (Questions.lua).
+--   AC.Depot(id, qty, durée)   -> le dépôt d'une annonce, en cuivre : prix de revente × taux mesuré à l'HV (pour 8 h ; 20 % tant
+--                                 qu'il n'est pas mesuré) × facteur de la durée × quantité, au moins le minimum mesuré (1 pc sans) ;
+--                                 durée en heures, 2, 8 (sans durée) ou 24 ; nil pour une autre (Questions.lua).
+--   AC.Personnage(guid)        -> { guid, nom, niveau, faction } : le connecté lu dans le jeu, un autre de mes personnages
+--                                 d'après sa fiche (écrite à chacune de ses connexions) ; nil sinon.
+--   AC.Personnages()           -> { Personnage, … } : mes personnages relevés, le connecté d'abord, puis par nom.
+--   AC.MonPersonnage(nom)      -> le GUID de celui de mes personnages relevés, du même royaume, que désigne un nom saisi ou reçu
+--                                 (« Prénom », « Prénom Nom », « Prénom-Royaume », sans casse) ; nil sinon.
+--   AC.Objet(id)               -> { nom, lien, prixRevente } : chaque champ du relevé, à défaut du catalogue extrait du client, à
+--                                 défaut du cache du jeu ; un objet sans lien est demandé au serveur et retenu pour la session ;
+--                                 nil quand rien n'en connaît le nom (Interface.lua).
+--   AC.TrouverObjet(texte)     -> l'ID d'après un lien, un ID ou le nom exact d'un objet (sans casse), à défaut le nom d'une
+--                                 recette (son produit) ; nil sinon (Interface.lua).
+--   AC.ChercherObjets(texte, max) -> { { id, name, fabricable }, … } : voir plus bas (Interface.lua).
+--   AC.BaseDesRecettes()       -> { [clé] = recette } (forme : « base des recettes », plus bas) ; nil vide. Les noms des objets
+--                                 des recettes vues sont demandés au serveur s'ils manquent (Questions.lua).
+--   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Questions.lua).
+--   AC.MaitresDuMetier(métier) -> maîtres, lot : { { pnj, nom, carte, x, y, faction, services = { { nom, competence, prix,
+--                                 objet, niveau }, … } }, … } ; services : ce que chaque maître relevé enseigne dans ce métier
+--                                 (nil s'il n'est pas relevé) ; nil pour un métier sans maître connu (Commerce.lua).
+--   AC.QuandChange(question, fn) : fn(question) après chaque relevé qui change ses réponses : « Metiers » (gain de compétence),
+--                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (Questions.lua).
+--
+-- Accès aux données relevées d'avant les questions, en place jusqu'à #129, qui les retire (les add-ons migrent d'abord) :
 --   AC:Souscrire(type)           : l'add-on souscrit à ce type de données (il en a besoin). La souscription vaut pour tous
 --                                  les personnages du joueur (le socle ne relève que les types souscrits, et cesse après
 --                                  ~30 jours sans souscription).
@@ -25,8 +72,8 @@
 --   AC:QuandLettreEnvoyee(fn)    : fn(GUID du destinataire ou nil s'il n'est pas l'un de mes personnages relevés, nom saisi,
 --                                  objets = { { id = , count = }, … }) à chaque lettre dont le jeu confirme l'envoi ; le courrier
 --                                  relevé du destinataire s'en complète aussi (Lettres.lua, #119).
--- Personnage : AC.Personnage(guid) = { guid, nom } ; AC.Destinataire(nom) (« Prénom Nom », pour un chuchotement).
--- Prix d'achat : AC:PrixAchat(id, qty, hv, marchands), AC:PrixMarchands() (en fin de fichier).
+-- Personnage : AC.Destinataire(nom) (« Prénom Nom », pour un chuchotement).
+-- Prix d'achat d'avant les questions : AC:PrixAchat(id, qty, hv, marchands), AC:PrixMarchands() (en fin de fichier).
 -- Maîtres d'un métier, avec leur position : AC.MaitresDuMetier(métier) -> maîtres, lot (Commerce.lua, d'après Fabrikao, source
 -- externe : le lot dit sa version et la date de ses données).
 -- Écarts (#84) : AC.Ecarts() = { { genre, recette, nom, attendu, vu, pnj, pnjNom, patron, date }, … }, en copies : chaque fois
@@ -50,7 +97,7 @@
 -- Pour les autres fichiers du socle : AC.DeclarerSonde(nom, attente, verifier, relever), AC.Sonder(nom, ...).
 -- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:NePlusSuivre(lecture, fn) ; chaque lecture
 -- a sa sonde, dans le même registre.
--- Le global ne porte rien d'autre que l'API publique et des champs documentés à côté de leur code : les relevés de
+-- Le global ne porte rien d'autre que l'API publique (les questions comprises) et des champs documentés à côté de leur code : les relevés de
 -- recettes (AC:ReleverRecettes, AC:RangerRecettes, AC:ReleverRecettesSansFenetre, ci-dessous), AC:Signaler, les
 -- fournisseurs (AC.fournisseurs, AC:LireParFournisseurs, AC:ChampsARelever : Fournisseurs.lua), AC.regroupes
 -- (Regroupement.lua), AC.captureDansLesFenetres (posé par un add-on : Interface.lua). Cadres et états de session (état des
@@ -280,17 +327,58 @@ function lib.Destinataire(nom)
   return nom:match("^([^%-]+)%-[^%-]+$") or nom
 end
 
--- { guid, nom } du personnage connecté (guid nil ou le sien), ou d'un personnage du joueur dont la base a la fiche
--- (écrite à chaque connexion de ce personnage) ; nil sinon.
+-- { guid, nom, niveau, faction } du personnage connecté (guid nil ou le sien), lu dans le jeu, ou d'un personnage du joueur
+-- dont la base a la fiche (écrite à chaque connexion de ce personnage : Base.lua) ; nil sinon. Pas une question à types : la
+-- fiche est écrite sans souscription. ns.perso : le même, pour le socle lui-même.
 -- ponytail: pas de GetPlayerInfoByGUID pour un autre joueur (forme de ses retours pas relevée sur Forever) ; à ajouter
 -- quand un add-on aura besoin du nom d'un autre joueur par son GUID.
-function lib.Personnage(guid)
+local function perso(guid)
   local moi = monGUID()
   if guid == nil or guid == moi then
     local prenom, nomDeFamille = monNom()
-    return { guid = moi, nom = (nomDeFamille and nomDeFamille ~= "") and (prenom .. " " .. nomDeFamille) or prenom }
+    -- ponytail: UnitLevel est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
+    return { guid = moi, nom = (nomDeFamille and nomDeFamille ~= "") and (prenom .. " " .. nomDeFamille) or prenom,
+      niveau = UnitLevel and UnitLevel("player") or nil, faction = lib.Faction() }
   end
   return ns.personnage(guid)
+end
+ns.perso, ns.monGUID = perso, monGUID
+lib.Personnage = perso
+
+-- Range une liste de GUID : le connecté d'abord, puis par nom (celui de la fiche), puis par GUID.
+function ns.trierPersos(guids)
+  local moi, chars = monGUID(), AzerothCommuneDB and AzerothCommuneDB.chars or {}
+  local function nom(g) return chars[g] and chars[g].nom or "" end
+  table.sort(guids, function(a, b)
+    if (a == moi) ~= (b == moi) then return a == moi end
+    if nom(a) ~= nom(b) then return nom(a) < nom(b) end
+    return a < b
+  end)
+  return guids
+end
+
+-- Mes personnages relevés (ceux dont la base a la fiche), le connecté d'abord (toujours là), puis par nom.
+function lib.Personnages()
+  local guids, moi = {}, monGUID()
+  if moi then guids[1] = moi end
+  for g in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do if g ~= moi then guids[#guids + 1] = g end end
+  local out = {}
+  for _, g in ipairs(ns.trierPersos(guids)) do out[#out + 1] = perso(g) end
+  return out
+end
+
+-- Le GUID de celui de mes personnages relevés, du même royaume, que désigne le nom saisi ou reçu : « Prénom », « Prénom
+-- Nom » ou « Prénom-Royaume », sans égard à la casse (la règle des lettres envoyées, Lettres.lua, rendue publique).
+-- ponytail: le prénom seul désigne le premier personnage trouvé qui le porte (deux « Prénom » de noms de famille
+-- différents : saisir le nom entier) ; string.lower ignore les majuscules accentuées (« élo » ne trouve pas « Élo »).
+function lib.MonPersonnage(saisi)
+  if type(saisi) ~= "string" or not AzerothCommuneDB then return nil end
+  saisi = lib.Destinataire(saisi):lower():match("^%s*(.-)%s*$")
+  local royaume = lib.Royaume()
+  for guid, c in pairs(AzerothCommuneDB.chars or {}) do
+    local nom = type(c.nom) == "string" and c.nom:lower()
+    if nom and guid:match("^Player%-(%d+)%-") == royaume and (saisi == nom or saisi == nom:match("^%S+")) then return guid end
+  end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -473,10 +561,48 @@ function lib:QuandReleve(typeDeDonnees, fn)
 end
 
 function lib:Signaler(typeDeDonnees)
+  ns.viderCache() -- un nouveau relevé : plus aucune réponse d'avant lui
   for _, fn in ipairs(ns.rappels[typeDeDonnees] or {}) do
     local ok, err = pcall(fn, typeDeDonnees)
     if not ok and geterrorhandler then geterrorhandler()(err) end
   end
+end
+
+-- Le cache des questions (#128) : une table qui ne vaut que le temps d'une image (même GetTime()), vidée aussi à chaque relevé
+-- (Signaler, marchand vu : Commerce.lua) ; les lignes de l'HV et les prix des marchands y sont gardés, pour qu'un calcul
+-- demande mille prix sans saccade (Questions.lua). ns.indexObjets (la recherche d'objets, Interface.lua) part avec lui.
+local image, imageDe = {}, nil
+function ns.image()
+  local t = GetTime()
+  if t ~= imageDe then image, imageDe = {}, t end
+  return image
+end
+function ns.viderCache() image, imageDe, ns.indexObjets = {}, nil, nil end
+
+-- Souscription implicite (ADR 0005 de l'atelier) : les types de données que sert chaque question. ns.poser(question), au
+-- début de chaque question, y souscrit au plus une fois par session et par type, la date renouvelée (souscrites[type] : la
+-- base où cette souscription est écrite ; une base neuve, celle de l'adapter de test, souscrit à nouveau). Si un de ces types
+-- n'avait aucune souscription en cours, les relevés sans contexte partent aussitôt (Base.lua : ns.releverSansContexte).
+-- Avant le chargement de la base : rien, la question souscrira à son prochain appel.
+local TYPES_DE = {
+  Inventaire = { "inventaires" }, Metiers = { "métiers et compétences", "recettes connues" },
+  QuiSaitFabriquer = { "recettes connues" }, Cours = { "cours de l'HV" }, EtatHV = { "cours de l'HV" },
+  PrixAchat = { "cours de l'HV", "marchands" }, Depot = { "cours de l'HV", "objets" }, Objet = { "objets" },
+  TrouverObjet = { "objets", "base des recettes" }, ChercherObjets = { "objets", "base des recettes" },
+  BaseDesRecettes = { "base des recettes" }, BaseDesQuetes = { "base des quêtes" }, MaitresDuMetier = { "maîtres de métier" },
+}
+local souscrites = {}
+function ns.poser(question)
+  local base = AzerothCommuneDB
+  if not (base and ns.souscrire) then return end
+  local premiere = false
+  for _, t in ipairs(TYPES_DE[question]) do
+    if souscrites[t] ~= base then
+      souscrites[t], premiere = base, premiere or not ns.souscrit(t)
+      ns.souscrire(t)
+    end
+  end
+  if premiere and ns.releverSansContexte then ns.releverSansContexte() end
 end
 
 -- La souscription est tenue par la base seule (Souscriptions.lua : AzerothCommuneDB.souscriptions, avec sa date). Avant

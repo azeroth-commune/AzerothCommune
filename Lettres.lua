@@ -40,19 +40,6 @@ function lib:QuandLettreEnvoyee(fn)
   return true
 end
 
--- Le GUID de celui de mes personnages relevés, du même royaume, que désigne le nom saisi : « Prénom », « Prénom Nom » ou
--- « Prénom-Royaume », sans égard à la casse.
--- ponytail: le prénom seul désigne le premier personnage trouvé qui le porte (deux « Prénom » de noms de famille
--- différents : saisir le nom entier) ; string.lower ignore les majuscules accentuées (« élo » ne trouve pas « Élo »).
-local function destinataire(saisi)
-  saisi = lib.Destinataire(saisi):lower():match("^%s*(.-)%s*$")
-  local royaume = lib.Royaume()
-  for guid, c in pairs(AzerothCommuneDB.chars) do
-    local nom = type(c.nom) == "string" and c.nom:lower()
-    if nom and guid:match("^Player%-(%d+)%-") == royaume and (saisi == nom or saisi == nom:match("^%S+")) then return guid end
-  end
-end
-
 -- Le courrier et les rappels ; une erreur d'un rappel est rendue au gestionnaire du jeu, la sonde est déjà passée.
 local function compter(l)
   local objets = {}
@@ -61,7 +48,7 @@ local function compter(l)
   for _, o in ipairs(objets) do -- comme l'achat : une lettre mal formée n'est ni écrite ni annoncée
     if type(o.id) ~= "number" or type(o.count) ~= "number" then return end
   end
-  local guid = destinataire(l.nom)
+  local guid = lib.MonPersonnage(l.nom) -- celui de mes personnages que désigne le nom saisi (AzerothCommune.lua)
   if guid and ns.souscrit("inventaires") then
     local c = AzerothCommuneDB.chars[guid]
     c.mail = c.mail or {}

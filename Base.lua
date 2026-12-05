@@ -143,11 +143,12 @@ function window.mail()
   return t
 end
 
--- La fiche du perso connecté, sous son GUID, avec son nom à jour (un renommage le change, pas le GUID).
+-- La fiche du perso connecté, sous son GUID, avec son nom, son niveau et sa faction à jour (un renommage change le nom, pas
+-- le GUID), écrits sans souscription : AzerothCommune.Personnage les lit pour un autre perso du joueur (#128).
 local function char()
   local p = lib.Personnage()
   local c = AzerothCommuneDB.chars[p.guid] or { errors = {}, lots = {} }
-  AzerothCommuneDB.chars[p.guid], c.nom = c, p.nom
+  AzerothCommuneDB.chars[p.guid], c.nom, c.niveau, c.faction = c, p.nom, p.niveau, p.faction
   return c
 end
 
@@ -302,6 +303,16 @@ local function setItemScan(on)
       end
     end)
   end
+end
+
+-- Les relevés sans contexte (rien à ouvrir : fiche, sacs, équipement, monnaies, métiers…), refaits aussitôt qu'une question
+-- souscrit pour la première fois à un de leurs types (AzerothCommune.lua, ns.poser, #128) : l'add-on qui vient d'être installé
+-- n'attend pas la connexion suivante. Commerce.lua y ajoute les recettes connues sans fenêtre. Avant la connexion : rien,
+-- celui de la connexion suit. Chacun ne relève que les types souscrits.
+ns.relevesSansContexte = { function() scanAll(); pcall(scanAddons); setItemScan(AzerothCommuneDB.item_scan) end }
+function ns.releverSansContexte()
+  if not connecte then return end
+  for _, fn in ipairs(ns.relevesSansContexte) do pcall(fn) end
 end
 
 f:SetScript("OnEvent", function(_, event, a1, a2)

@@ -1,0 +1,173 @@
+-- Azeroth Commune, les questions (ADR 0005 de l'atelier, #128) : ce que les add-ons demandent aux données relevées, en mots
+-- du langage commun, sans rien savoir du rangement du socle. Leur liste et la forme de chaque réponse sont dans l'en-tête
+-- d'AzerothCommune.lua ; ici, celles qui n'ont pas d'autre place (Personnage, Personnages et MonPersonnage sont dans
+-- AzerothCommune.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua).
+-- Chaque question commence par ns.poser(son nom) : la souscription implicite à ses types (AzerothCommune.lua). Les lignes de
+-- l'HV et les prix des marchands sont gardés le temps d'une image (ns.image), vidés à chaque relevé.
+-- Chargé après Souscriptions.lua : les accesseurs privés de la base (ns.lire) sont là.
+local _, ns = ...
+local lib = AzerothCommune
+
+local function chars() return AzerothCommuneDB and AzerothCommuneDB.chars or {} end
+
+---------------------------------------------------------------------------------------------------
+-- Inventaire (langage commun) : { [itemID] = { sacs, banque, courrier, equipe } }. Les relevés rangent sacs et banque en
+-- conteneurs ({ [nom] = { items = { { id, count } } } }), le courrier en lettres ({ { items = { { id, count } } } } : boîte
+-- relevée, achats à l'HV et lettres envoyées ajoutés par Achats.lua et Lettres.lua), l'équipement en liens par emplacement.
+local function compter(out, lieu, id, n)
+  if type(id) ~= "number" then return end
+  local o = out[id] or { sacs = 0, banque = 0, courrier = 0, equipe = 0 }
+  out[id], o[lieu] = o, o[lieu] + (n or 1)
+end
+local function conteneurs(out, lieu, t)
+  for _, sac in pairs(t or {}) do for _, it in ipairs(sac.items or {}) do compter(out, lieu, it.id, it.count) end end
+end
+
+function lib.Inventaire(guid)
+  ns.poser("Inventaire")
+  local moi = ns.monGUID()
+  local estMoi = guid == nil or guid == moi
+  local c = chars()[estMoi and moi or guid]
+  if not estMoi and not (c and (c.bags or c.bank or c.mail or c.equipped)) then return nil end
+  local out = {}
+  conteneurs(out, "sacs", estMoi and lib.Conteneurs(lib.EstSac) or c.bags) -- le connecté : ses sacs à l'instant
+  if c then
+    conteneurs(out, "banque", c.bank)
+    for _, lettre in ipairs(c.mail or {}) do
+      for _, it in ipairs(lettre.items or {}) do compter(out, "courrier", it.id, it.count) end
+    end
+    for _, lien in pairs(c.equipped or {}) do compter(out, "equipe", tonumber(tostring(lien):match("item:(%d+)")), 1) end
+  end
+  return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- Métiers d'un personnage : la fiche « métiers et compétences » (professions = { { name, rank, max } }) et la fenêtre de
+-- métier ou le relevé sans fenêtre (« recettes connues » : recipes = { [métier] = { rank, max, known } }), fusionnées.
+function lib.Metiers(guid)
+  ns.poser("Metiers")
+  local c = chars()[guid or ns.monGUID()]
+  if not (c and (c.professions or c.recipes)) then return nil end
+  local out = {}
+  local function metier(nom, rang, max)
+    local m = out[nom] or {}
+    out[nom] = m
+    if rang and (not m.rang or rang > m.rang) then m.rang = rang end
+    if max and (not m.max or max > m.max) then m.max = max end
+    return m
+  end
+  for _, p in ipairs(c.professions or {}) do if p.name then metier(p.name, p.rank, p.max) end end
+  for nom, r in pairs(c.recipes or {}) do
+    local m = metier(nom, r.rank, r.max)
+    if type(r.known) == "table" then
+      m.connues = {}
+      for k in pairs(r.known) do m.connues[k] = true end -- la difficulté (lue en fenêtre) n'est plus rendue
+    end
+  end
+  return out
+end
+
+-- Mes personnages qui connaissent la recette (clé de la base des recettes), le connecté d'abord, puis par nom.
+function lib.QuiSaitFabriquer(cle)
+  ns.poser("QuiSaitFabriquer")
+  local out = {}
+  for guid, c in pairs(chars()) do
+    for _, m in pairs(c.recipes or {}) do
+      if type(m.known) == "table" and m.known[cle] ~= nil then out[#out + 1] = guid break end
+    end
+  end
+  return ns.trierPersos(out)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Cours de l'HV : la chaîne des fournisseurs (Fournisseurs.lua : le scan du socle fait foi, sinon Auctionator, TSM,
+-- AuctionDB) est montée une fois par image, chaque ligne lue une fois par image (ns.image : vidé à chaque relevé).
+local function hv()
+  local img = ns.image()
+  if img.lignes == nil then
+    local d, lot = ns.lire["cours de l'HV"]()
+    local r, lotHV = lib:LireParFournisseurs("cours de l'HV", d, lot)
+    img.lignes, img.objetHV, img.lotHV = {}, r and r.objet, r and lotHV
+  end
+  return img
+end
+
+function lib.Cours(id)
+  ns.poser("Cours")
+  local img = hv()
+  local l = img.lignes[id]
+  if l == nil then
+    local brute = img.objetHV and img.objetHV(id)
+    l = brute and { min = brute.min, qty = brute.qty, tiers = brute.tiers } or false
+    img.lignes[id] = l
+  end
+  return l or nil
+end
+
+function lib.EtatHV()
+  ns.poser("EtatHV")
+  local lot = hv().lotHV
+  return { scan = lot and lot.scan and lot.scan.scanned, fournisseur = lot and lot.fournisseur }
+end
+
+-- Prix d'achat. La forme d'avant (lib:PrixAchat(id, qty, hv, marchands), AzerothCommune.lua) fait le calcul ; la question lui
+-- passe la ligne de l'HV et les prix des marchands gardés le temps d'une image.
+-- ponytail: un appel par « : » (premier argument : le global) garde l'ancienne forme ; #129 la retire.
+local ancien = lib.PrixAchat
+function lib.PrixAchat(id, qty, ...)
+  if id == lib then return ancien(id, qty, ...) end
+  ns.poser("PrixAchat")
+  local img = ns.image()
+  img.marchands = img.marchands or lib:PrixMarchands()
+  return ancien(lib, id, qty, { [id] = lib.Cours(id) }, img.marchands)
+end
+
+-- Dépôt d'une annonce : taux mesuré à l'HV (AzerothCommuneDB.deposit.rate24, qui est le taux pour 8 h : Commerce.lua ; 20 %
+-- tant qu'il n'est pas mesuré) × facteur de la durée × prix de revente × quantité, au moins le minimum mesuré (1 pc sans).
+-- Les facteurs : rapports au dépôt de 8 h mesurés au Journal du Négoce (Negoce/Ledger.lua).
+local FACTEUR = { [2] = 0.5, [8] = 1, [24] = 3 }
+function lib.Depot(id, qty, duree)
+  ns.poser("Depot")
+  local f = FACTEUR[duree or 8]
+  if not f then return nil end
+  local d = AzerothCommuneDB and AzerothCommuneDB.deposit or {}
+  local o = ns.objet(id)
+  return math.max(d.min or 1, math.floor((o and o.prixRevente or 0) * (d.rate24 or 0.20) * f * (qty or 1)))
+end
+
+---------------------------------------------------------------------------------------------------
+-- Les deux bases rendues entières (vraies tables, lecture seule par contrat). Les noms des objets des recettes vues (le produit,
+-- les composants), quand rien ne les connaît, sont demandés au serveur, une fois par recette et par session : la demande que
+-- Composants et Handshake faisaient chacun.
+local nomsDemandes = {} -- [clé] = true
+function lib.BaseDesRecettes()
+  ns.poser("BaseDesRecettes")
+  local d = (ns.lire["base des recettes"]())
+  for k, r in pairs(d or {}) do
+    if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
+      nomsDemandes[k] = true
+      if r.output then ns.objet(r.output) end
+      for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.objet(rg.id) end end
+    end
+  end
+  return d and next(d) and d or nil
+end
+
+function lib.BaseDesQuetes()
+  ns.poser("BaseDesQuetes")
+  local d = (ns.lire["base des quêtes"]())
+  return d and next(d) and d or nil
+end
+
+---------------------------------------------------------------------------------------------------
+-- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé, lib:Signaler).
+-- ponytail: seuls ces deux relevés signalent (comme QuandReleve) ; un autre type signalera quand une question en aura besoin.
+local SIGNAL = { Metiers = "métiers et compétences", Cours = "cours de l'HV", EtatHV = "cours de l'HV" }
+function lib.QuandChange(question, fn)
+  local t = SIGNAL[question]
+  if not t then return nil, "pas de rappel pour cette question" end
+  ns.poser(question) -- sans souscription, rien ne serait relevé, donc jamais rappelé
+  ns.rappels[t] = ns.rappels[t] or {}
+  table.insert(ns.rappels[t], function() fn(question) end)
+  return true
+end

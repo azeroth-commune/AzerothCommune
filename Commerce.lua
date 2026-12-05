@@ -168,6 +168,8 @@ local function scanKnownRecipes()
   -- ajoute des connues sans rien retirer : relevé partiel, noté une fois fini (il court sur plusieurs images)
   lib:ReleverRecettesSansFenetre(c.recipes, candidates, function() ns.noterLot("recipes", false, c.lots) end)
 end
+-- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (Base.lua, #128).
+table.insert(ns.relevesSansContexte or {}, function() safe("recipes_login", scanKnownRecipes) end)
 
 -- Le relevé des maîtres de métier passe devant la réserve (#72) : pour chaque service d'un maître relevé (AzerothCommuneDB.trainers),
 -- la recette qu'il enseigne prend level = la compétence demandée (skill_rank), source « maître », source_provenance et
@@ -274,15 +276,41 @@ ns.lire["base des recettes"] = function()
   return d, lot
 end
 
--- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes), d'après la réserve (Fabrikao, source
--- externe, #80) : { { pnj, nom, carte, x, y, faction }, … } (champs comme les marchands de la base des recettes), dans
--- l'ordre de Fabrikao (niveau du PNJ), et leur lot { provenance = « source externe », source = « Fabrikao », version, date
--- (de ses données) } ; nil pour un métier inconnu ou sans réserve. Copies : à modifier sans risque.
+-- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes) : { { pnj, nom, carte, x, y, faction,
+-- services }, … } et leur lot { provenance = « source externe », source = « Fabrikao », version, date (de ses données) }.
+-- D'abord ceux de la réserve (Fabrikao, source externe, #80 ; champs comme les marchands de la base des recettes), dans l'ordre
+-- de Fabrikao (niveau du PNJ) ; puis les maîtres relevés en jeu qui enseignent ce métier et que la réserve ne connaît pas, par
+-- PNJ (nom, carte, x, y du relevé ; faction nil : le relevé ne dit que celle du perso qui l'a vu). services (#128) : ce qu'un
+-- maître relevé enseigne dans ce métier, { { nom, competence (pour l'apprendre), prix (cuivre), objet (enseigné, nil sans),
+-- niveau (requis) }, … } dans l'ordre de sa fenêtre ; nil pour un maître jamais relevé. nil pour un métier sans maître connu.
+-- Copies : à modifier sans risque. Une question : elle souscrit aux maîtres de métier.
 function lib.MaitresDuMetier(metier)
-  local ids = ns.recettesMaitres and ns.recettesMaitres[metier]
-  if not ids then return nil end
-  local out = {}
-  for _, id in ipairs(ids) do out[#out + 1] = fichePNJ(id) end
+  ns.poser("MaitresDuMetier")
+  local out, place = {}, {}
+  for _, id in ipairs(ns.recettesMaitres and ns.recettesMaitres[metier] or {}) do
+    out[#out + 1] = fichePNJ(id)
+    place[id] = out[#out]
+  end
+  local releves = {}
+  for pnj, t in pairs(AzerothCommuneDB and AzerothCommuneDB.trainers or {}) do
+    for _, sv in ipairs(t.services or {}) do
+      if sv.skill == metier then
+        local m = place[pnj]
+        if not m then
+          m = { pnj = pnj, nom = t.name, carte = t.map, x = t.x, y = t.y }
+          place[pnj], releves[#releves + 1] = m, m
+        end
+        m.services = m.services or {}
+        m.services[#m.services + 1] = { nom = sv.name, competence = sv.skill_rank, prix = sv.cost, objet = sv.item, niveau = sv.level }
+      end
+    end
+  end
+  table.sort(releves, function(a, b) -- un PNJ sans GUID est rangé sous son nom : après les numéros
+    if type(a.pnj) == type(b.pnj) then return a.pnj < b.pnj end
+    return type(a.pnj) == "number"
+  end)
+  for _, m in ipairs(releves) do out[#out + 1] = m end
+  if not next(out) then return nil end
   return out, lotMarchands()
 end
 
@@ -437,6 +465,7 @@ local function scanMerchant()
   info.items = items
   AzerothCommuneDB.vendors[id] = info
   ns.noterLot("marchands")
+  ns.viderCache() -- les prix des marchands gardés le temps d'une image (Questions.lua) : plus ceux d'avant ce relevé
   ecartsMarchand(id, info)
 end
 
@@ -546,10 +575,11 @@ local function readReplicate()
   step()
 end
 
--- Dépôt d'une annonce. Règle : 15 % du prix de revente au marchand par tranche de 12 h (30 % pour 24 h), avec sur
--- Forever un minimum de 1 pa par annonce (voulu par Blizzard, annoncé à 1 pc « bientôt » ; Icy Veins, nov. 2026).
--- HV ouvert, on vérifie avec le jeu (C_AuctionHouse.CalculateCommodityDeposit, 24 h) : le taux sur 1 000 unités
--- (le minimum n'y joue pas) et le minimum sur une seule unité d'un objet bon marché. Résultats : AzerothCommuneDB.deposit.
+-- Dépôt d'une annonce : un taux du prix de revente au marchand, avec un minimum par annonce. HV ouvert, on le mesure avec le
+-- jeu (C_AuctionHouse.CalculateCommodityDeposit, durée n° 2 : 8 h sur Forever, qui a 2 h, 8 h et 24 h) : le taux sur 1 000
+-- unités (le minimum n'y joue pas) et le minimum sur une seule unité d'un objet bon marché. Résultats : AzerothCommuneDB.deposit
+-- = { rate24, min, checked }. Attention : rate24 est le taux pour 8 h (nom d'origine gardé dans la base) ; les autres durées
+-- en sont des multiples mesurés au Journal du Négoce (AzerothCommune.Depot, Questions.lua).
 local function learnDeposit()
   local rates, mins = {}, {}
   for id, d in pairs(ns.VENDOR_DB or {}) do

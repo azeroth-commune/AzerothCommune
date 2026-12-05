@@ -166,10 +166,13 @@ lire["base des quêtes"] = function()
   for f, v in pairs(ns.quetesReserveLot or {}) do lot[f] = v end
   return quetes, lot
 end
--- Lu par AzerothCommune.Personnage(guid) : le nom d'un perso du joueur, gardé dans sa fiche à chaque connexion.
+-- Lu par AzerothCommune.Personnage(guid) : le nom, le niveau et la faction d'un perso du joueur, gardés dans sa fiche à
+-- chaque connexion (Base.lua) ; à défaut (fiche d'avant #128), ceux de son dernier relevé de la fiche (inventaires).
 function ns.personnage(guid)
   local c = AzerothCommuneDB and AzerothCommuneDB.chars[guid]
-  return c and c.nom and { guid = guid, nom = c.nom } or nil
+  if not (c and c.nom) then return nil end
+  local f = c.character or {}
+  return { guid = guid, nom = c.nom, niveau = c.niveau or f.level, faction = c.faction or f.faction }
 end
 
 -- Marchands : un lot mixte. Les marchands vus en jeu (relevé direct) et la base VendorData.lua, générée hors jeu (quel
@@ -178,11 +181,11 @@ end
 -- jeu prend toute sa liste au relevé (elle dit aussi ce qu'il ne vend pas), la base ne remplit que les marchands pas vus.
 -- Une ligne de la base porte aussi la revente au marchand (sell) et la taille de pile (maxStack) ; un PNJ amical pour la
 -- seule faction adverse du personnage connecté n'en fait pas partie.
-local parPNJ, pourFaction -- ponytail: VendorData ne change pas en jeu, regroupée par PNJ une fois par faction
+local parPNJ, pourFaction, deBase -- ponytail: VendorData ne change pas en jeu, regroupée par PNJ une fois par faction (et par base : l'adapter de test la retire)
 local function vendorDataParPNJ()
   local faction = (lib.Faction() or ""):sub(1, 1) -- "A", "H", ou "" (inconnue : sa sonde prévient)
-  if pourFaction ~= faction then
-    parPNJ, pourFaction = {}, faction
+  if pourFaction ~= faction or deBase ~= ns.VENDOR_DB then
+    parPNJ, pourFaction, deBase = {}, faction, ns.VENDOR_DB
     for id, d in pairs(ns.VENDOR_DB or {}) do
       for pnj, seule in d[3]:gmatch("(%d+)(%a?)") do
         if seule == "" or faction == "" or seule == faction then
@@ -216,6 +219,7 @@ function ns.effacer(nom)
   for _, f in ipairs(r.base or {}) do AzerothCommuneDB[f] = type(AzerothCommuneDB[f]) == "table" and {} or nil end
   if r.sv then _G[r.sv] = {} end
   AzerothCommuneDB.lots[nom] = nil
+  ns.viderCache()
   if nom == "objets" then ns.itemsReady() end -- le balayage repart de 1 (s'il est souscrit)
 end
 
