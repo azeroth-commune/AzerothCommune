@@ -640,6 +640,16 @@ function M.sondesReleves(ctx)
   assert(lib.Sondes()["maîtres"].etat == "vert", "un en-tête d'abord : pas rouge")
   GetNumTrainerServices, GetTrainerServiceCost = function() return 1 end, function() return 10000 end
   GetTrainerServiceInfo = function() return unpack(service) end
+  -- La forme de Forever (vue en jeu le 05/12/2026) : nom, catégorie, icône, niveau ; un en-tête est sauté.
+  GetNumTrainerServices = function() return 2 end
+  GetTrainerServiceInfo = function(i) if i == 1 then return "Couture", "header", 0, 0 end return "Couture d'apprenti", "available", 136249, 1 end
+  ns.sondes["maîtres"] = nil
+  AC.evenement("TRAINER_SHOW")
+  local sv = AzerothCommuneDB.trainers[7].services
+  assert(lib.Sondes()["maîtres"].etat == "vert" and #sv == 1 and sv[1].name == "Couture d'apprenti" and sv[1].category == "available"
+    and sv[1].rank == nil, "forme de Forever : verte, en-tête sauté, catégorie lue")
+  GetNumTrainerServices = function() return 1 end
+  GetTrainerServiceInfo = function() return unpack(service) end
   service = { nil, "", "available" } -- plus de nom
   AC.evenement("TRAINER_SHOW")
   AC.evenement("TRAINER_UPDATE")

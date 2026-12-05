@@ -557,11 +557,15 @@ end
 -- la base des recettes et MaitresDuMetier. Fenêtre ouverte : pas de relevé sans contexte.
 ns.declarerSonde("maîtres", "GetTrainerServiceInfo(i) rend un nom et une catégorie (des textes), GetTrainerServiceCost(i) un prix en cuivre",
   function(nom, categorie, prix) return nonVide(nom) and type(categorie) == "string" and type(prix) == "number" end)
+local CATEGORIES = { available = true, unavailable = true, used = true, header = true }
 local function scanTrainer()
   local id, info = ns.pnj()
   local services, sondee = {}, false
   for i = 1, GetNumTrainerServices() do
+    -- Forever rend nom, catégorie, icône, niveau (vu en jeu le 05/12/2026 : « Couture d'apprenti », « available », 136249, 1) ;
+    -- l'API Classic rendait nom, rang, catégorie. Les deux formes sont lues : la catégorie est le texte connu.
     local name, rank, category = GetTrainerServiceInfo(i)
+    if CATEGORIES[rank] then rank, category = nil, rank end
     if not sondee and category ~= "header" then sondee = true; ns.sonder("maîtres", name, category, (GetTrainerServiceCost(i))) end
     if name and category ~= "header" then
       local skill, skillRank = GetTrainerServiceSkillReq(i)
