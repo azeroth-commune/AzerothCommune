@@ -1,7 +1,7 @@
 -- Azeroth Commune, les questions (ADR 0005 de l'atelier, #128) : ce que les add-ons demandent aux données relevées, en mots
 -- du langage commun, sans rien savoir du rangement du socle. Leur liste et la forme de chaque réponse sont dans l'en-tête
--- d'AzerothCommune.lua ; ici, celles qui n'ont pas d'autre place (Personnage, Personnages et MonPersonnage sont dans
--- AzerothCommune.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua, Cours, EtatHV,
+-- d'AzerothCommune.lua ; ici, celles qui n'ont pas d'autre place (Personnage, Personnages, MonPersonnage, Inventaire et Metiers
+-- sont dans Personnage.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua, Cours, EtatHV,
 -- PrixAchat et Depot dans HV.lua).
 -- Chaque question commence par ns.poser(son nom) : la souscription implicite à ses types (AzerothCommune.lua). Les lignes de
 -- l'HV et les prix des marchands sont gardés le temps d'une image (ns.image), vidés à chaque relevé.
@@ -12,64 +12,6 @@ local lib = AzerothCommune
 local function chars() return AzerothCommuneDB and AzerothCommuneDB.chars or {} end
 
 ---------------------------------------------------------------------------------------------------
--- Inventaire (langage commun) : { [itemID] = { sacs, banque, courrier, equipe } }. Les relevés rangent sacs et banque en
--- conteneurs ({ [nom] = { items = { { id, count } } } }), le courrier en lettres ({ { items = { { id, count } } } } : boîte
--- relevée, achats à l'HV et lettres envoyées ajoutés par Achats.lua et Lettres.lua), l'équipement en liens par emplacement.
-local function compter(out, lieu, id, n)
-  if type(id) ~= "number" then return end
-  local o = out[id] or { sacs = 0, banque = 0, courrier = 0, equipe = 0 }
-  out[id], o[lieu] = o, o[lieu] + (n or 1)
-end
-local function conteneurs(out, lieu, t)
-  for _, sac in pairs(t or {}) do for _, it in ipairs(sac.items or {}) do compter(out, lieu, it.id, it.count) end end
-end
-
-function lib.Inventaire(guid)
-  ns.poser("Inventaire")
-  local moi = ns.monGUID()
-  local estMoi = guid == nil or guid == moi
-  local c = chars()[estMoi and moi or guid]
-  if not estMoi and not (c and (c.bags or c.bank or c.mail or c.equipped)) then return nil end
-  local out = {}
-  conteneurs(out, "sacs", estMoi and lib.Conteneurs(lib.EstSac) or c.bags) -- le connecté : ses sacs à l'instant
-  if c then
-    conteneurs(out, "banque", c.bank)
-    for _, lettre in ipairs(c.mail or {}) do
-      for _, it in ipairs(lettre.items or {}) do compter(out, "courrier", it.id, it.count) end
-    end
-    for _, lien in pairs(c.equipped or {}) do compter(out, "equipe", tonumber(tostring(lien):match("item:(%d+)")), 1) end
-  end
-  return out
-end
-
----------------------------------------------------------------------------------------------------
--- Métiers d'un personnage : la fiche « métiers et compétences » (professions = { { name, rank, max } }) et la fenêtre de
--- métier ou le relevé sans fenêtre (« recettes connues » : recipes = { [métier] = { rank, max, known } }), fusionnées.
-function lib.Metiers(guid)
-  ns.poser("Metiers")
-  local c = chars()[guid or ns.monGUID()]
-  if not (c and (c.professions or c.recipes)) then return nil end
-  local out = {}
-  local function metier(nom, rang, max)
-    local m = out[nom] or {}
-    out[nom] = m
-    if rang and (not m.rang or rang > m.rang) then m.rang = rang end
-    if max and (not m.max or max > m.max) then m.max = max end
-    return m
-  end
-  for _, p in ipairs(c.professions or {}) do if p.name then metier(p.name, p.rank, p.max) end end
-  local aFiche = next(out) ~= nil
-  for nom, r in pairs(c.recipes or {}) do
-    -- Un métier abandonné garde ses recettes relevées (jamais élaguées) : la fiche, quand elle existe, dit les métiers qu'il a.
-    local m = (not aFiche or out[nom]) and metier(nom, r.rank, r.max)
-    if m and type(r.known) == "table" then
-      m.connues = {}
-      for k in pairs(r.known) do m.connues[k] = true end -- la difficulté (lue en fenêtre) n'est plus rendue
-    end
-  end
-  return out
-end
-
 -- Mes personnages qui connaissent la recette (clé de la base des recettes), le connecté d'abord, puis par nom.
 function lib.QuiSaitFabriquer(cle)
   ns.poser("QuiSaitFabriquer")

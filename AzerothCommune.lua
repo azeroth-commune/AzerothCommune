@@ -278,11 +278,8 @@ local monGUID = releve("GUID", "UnitGUID(\"player\") est de la forme Player-…"
 local monNom = releve("nom", "UnitName(\"player\") rend un prénom puis un nom de famille (Forever)",
   function(prenom, nom) return nonVide(prenom) and nonVide(nom) end, function() return UnitName("player") end)
 
----------------------------------------------------------------------------------------------------
--- Personnage (CONTEXT-MAP de l'atelier) : identifié par son GUID (UnitGUID), unique, fourni par le serveur, qui survit à
--- un renommage ; son nom, « Prénom Nom » sur Forever, sert à l'afficher et à lui chuchoter (LibCommune#35).
--- Sur Forever, le 2e retour de UnitName, UnitFullName et GetUnitName(unité, true) est le NOM DE FAMILLE, pas le royaume
--- (/handshake noms en jeu, 20/11/2026).
+ns.monGUID, ns.monNom = monGUID, monNom -- Personnage.lua
+
 
 -- À qui adresser un chuchotement : « Prénom Nom », la forme que le serveur accepte et qu'il donne comme expéditeur d'un
 -- message d'add-on (au prénom seul : « Aucun joueur nommé 'Belegard' », 21/11/2026). Un « -Royaume » est retiré : Forever
@@ -291,60 +288,6 @@ local monNom = releve("nom", "UnitName(\"player\") rend un prénom puis un nom d
 function lib.Destinataire(nom)
   if type(nom) ~= "string" then return nom end
   return nom:match("^([^%-]+)%-[^%-]+$") or nom
-end
-
--- { guid, nom, niveau, faction } du personnage connecté (guid nil ou le sien), lu dans le jeu, ou d'un personnage du joueur
--- dont la base a la fiche (écrite à chaque connexion de ce personnage : Base.lua) ; nil sinon. Pas une question à types : la
--- fiche est écrite sans souscription.
--- ponytail: pas de GetPlayerInfoByGUID pour un autre joueur (forme de ses retours pas relevée sur Forever) ; à ajouter
--- quand un add-on aura besoin du nom d'un autre joueur par son GUID.
-local function perso(guid)
-  local moi = monGUID()
-  if guid == nil or guid == moi then
-    local prenom, nomDeFamille = monNom()
-    -- ponytail: UnitLevel est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
-    return { guid = moi, nom = (nomDeFamille and nomDeFamille ~= "") and (prenom .. " " .. nomDeFamille) or prenom,
-      niveau = UnitLevel and UnitLevel("player") or nil, faction = lib.Faction() }
-  end
-  return ns.personnage(guid)
-end
-ns.monGUID = monGUID
-lib.Personnage = perso
-
--- Range une liste de GUID : le connecté d'abord, puis par nom (celui de la fiche), puis par GUID.
-function ns.trierPersos(guids)
-  local moi, chars = monGUID(), AzerothCommuneDB and AzerothCommuneDB.chars or {}
-  local function nom(g) return chars[g] and chars[g].nom or "" end
-  table.sort(guids, function(a, b)
-    if (a == moi) ~= (b == moi) then return a == moi end
-    if nom(a) ~= nom(b) then return nom(a) < nom(b) end
-    return a < b
-  end)
-  return guids
-end
-
--- Mes personnages relevés (ceux dont la base a la fiche), le connecté d'abord (toujours là), puis par nom.
-function lib.Personnages()
-  local guids, moi = {}, monGUID()
-  if moi then guids[1] = moi end
-  for g in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do if g ~= moi then guids[#guids + 1] = g end end
-  local out = {}
-  for _, g in ipairs(ns.trierPersos(guids)) do out[#out + 1] = perso(g) end
-  return out
-end
-
--- Le GUID de celui de mes personnages relevés, du même royaume, que désigne le nom saisi ou reçu : « Prénom », « Prénom
--- Nom » ou « Prénom-Royaume », sans égard à la casse (la règle des lettres envoyées, Lettres.lua, rendue publique).
--- ponytail: le prénom seul désigne le premier personnage trouvé qui le porte (deux « Prénom » de noms de famille
--- différents : saisir le nom entier) ; string.lower ignore les majuscules accentuées (« élo » ne trouve pas « Élo »).
-function lib.MonPersonnage(saisi)
-  if type(saisi) ~= "string" or not AzerothCommuneDB then return nil end
-  saisi = lib.Destinataire(saisi):lower():match("^%s*(.-)%s*$")
-  local royaume = lib.Royaume()
-  for guid, c in pairs(AzerothCommuneDB.chars or {}) do
-    local nom = type(c.nom) == "string" and c.nom:lower()
-    if nom and guid:match("^Player%-(%d+)%-") == royaume and (saisi == nom or saisi == nom:match("^%S+")) then return guid end
-  end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -477,40 +420,6 @@ function ns.releverRecettesSansFenetre(metiers, recettes, fini)
   return true
 end
 
----------------------------------------------------------------------------------------------------
--- Conteneurs d'Enum.BagIndex dont le nom passe le filtre (sacs, banque, onglets : ce que ce client a), lus à l'instant :
--- { [nom] = { size, items = { { id, count, link }, … } } }. Seule lecture des sacs : la base (sacs : lib.EstSac, banque :
--- ns.estBanque) et Be a Good Pal passent par elle. Sondes : le premier conteneur lu et le premier objet vu (relevé en masse).
-ns.declarerSonde("emplacements d'un conteneur", "C_Container.GetContainerNumSlots(sac) rend un nombre d'emplacements",
-  function(n) return type(n) == "number" end, function() lib.Conteneurs(lib.EstSac) end)
-ns.declarerSonde("objet d'un conteneur", "C_Container.GetContainerItemInfo rend, pour un objet présent, son itemID et son lien",
-  function(id, lien) return type(id) == "number" and type(lien) == "string" and lien:match("item:(%d+)") == tostring(id) end,
-  function() lib.Conteneurs(lib.EstSac) end)
-
-function lib.Conteneurs(garder)
-  local out, vus, sondeTaille, sondeObjet = {}, {}, true, true
-  for nom, sac in pairs(Enum.BagIndex or {}) do
-    if garder(nom) and not vus[sac] then
-      vus[sac] = true
-      local taille = C_Container.GetContainerNumSlots(sac)
-      if sondeTaille then sondeTaille = false; sonder("emplacements d'un conteneur", taille) end
-      if taille and taille > 0 then
-        local items = {}
-        for slot = 1, taille do
-          local it = C_Container.GetContainerItemInfo(sac, slot)
-          if it then
-            if sondeObjet then sondeObjet = false; sonder("objet d'un conteneur", it.itemID, it.hyperlink) end
-            items[#items + 1] = { id = it.itemID, count = it.stackCount, link = it.hyperlink }
-          end
-        end
-        out[nom] = { size = taille, items = items }
-      end
-    end
-  end
-  return out
-end
-function lib.EstSac(n) return n == "Backpack" or n == "Keyring" or n == "ReagentBag" or n:find("^Bag_") ~= nil end
-function ns.estBanque(n) return n:find("[Bb]ank") ~= nil end
 
 ---------------------------------------------------------------------------------------------------
 -- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (Commerce.lua),
@@ -575,6 +484,11 @@ function ns.relevesDu(t)
   if r.sv then out[#out + 1] = r.sv end
   return out
 end
+
+-- Les relevés sans contexte (rien à ouvrir : fiche, sacs, équipement, métiers, recettes connues sans fenêtre, objets), chacun
+-- ajouté par son module, refaits aussitôt qu'une question souscrit pour la première fois à un de leurs types (ns.poser) :
+-- l'add-on qui vient d'être installé n'attend pas la connexion suivante (ns.releverSansContexte, Base.lua).
+ns.relevesSansContexte = {}
 
 -- Le cadre des événements d'un module : chaque événement vu est daté dans AzerothCommuneDB.events (diagnostic : une fenêtre a-t-elle
 -- été vue ?), puis passé à fn(événement, …), sauf s'il relève un type (typeDe[événement]) sans souscription. Rend le cadre.

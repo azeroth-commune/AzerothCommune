@@ -476,9 +476,10 @@ function M.scan(ctx)
 end
 
 -- Les questions, par l'adapter de test (tests/adaptateur/socle.lua), dans la partie « questions » de check.lua : ctx = { AC, lib,
--- ns, jeu (l'état des bouchons du jeu), MOI, ALT, ALT2, AILLEURS (des GUID), lien(id), noop, dire(message) }.
+-- ns, jeu (l'état des bouchons du jeu), MOI, ALT, ALT2, AILLEURS (des GUID), guidDe (le UnitGUID du jeu), lien(id), noop,
+-- dire(message) }.
 function M.questions(ctx)
-  local AC, lib, ns, jeu, lien, noop, dire = ctx.AC, ctx.lib, ctx.ns, ctx.jeu, ctx.lien, ctx.noop, ctx.dire
+  local AC, lib, ns, jeu, lien, noop, dire, guidDe = ctx.AC, ctx.lib, ctx.ns, ctx.jeu, ctx.lien, ctx.noop, ctx.dire, ctx.guidDe
   local MOI, ALT, ALT2, AILLEURS = ctx.MOI, ctx.ALT, ctx.ALT2, ctx.AILLEURS
   -- Cours et état de l'HV : le scan du socle (un objet absent : plus en vente) ; la ligne en mots du langage commun.
   local TIERS = { { price = 300, qty = 10 }, { price = 310, qty = 30 } }

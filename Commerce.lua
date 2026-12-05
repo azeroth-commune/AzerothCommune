@@ -73,6 +73,20 @@ local function scanTradeSkill(c)
   return releveRecettes(c)
 end
 
+-- La partie recettes de la question Metiers (Personnage.lua) : la fenêtre de métier ou le relevé sans fenêtre (recipes = {
+-- [métier] = { rank, max, known } }) complète out par metier(nom, rang, max) ; quand la fiche existe (aFiche), seulement ses
+-- métiers : un métier abandonné garde ses recettes relevées (jamais élaguées). Rend les recettes du perso (nil : jamais relevées).
+function ns.metiersRecettes(c, out, metier, aFiche)
+  for nom, r in pairs(c.recipes or {}) do
+    local m = (not aFiche or out[nom]) and metier(nom, r.rank, r.max)
+    if m and type(r.known) == "table" then
+      m.connues = {}
+      for k in pairs(r.known) do m.connues[k] = true end -- la difficulté (lue en fenêtre) n'est plus rendue
+    end
+  end
+  return c.recipes
+end
+
 -- L'accesseur privé des recettes connues : les recettes vues et, par perso, ses métiers et recettes connues.
 ns.declarerType{ nom = "recettes connues", rangement = { persos = { "recipes" }, base = { "recipes", "trade_seen" } },
   sondes = { recipes = "recettes", trade_seen = "recettes" }, questions = { "Metiers", "QuiSaitFabriquer" },

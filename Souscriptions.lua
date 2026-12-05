@@ -70,7 +70,7 @@ local function moinsFrais(a, b)
   if not a.perime ~= not b.perime then return a.perime and a or b end
   return (a.date or "") <= (b.date or "") and a or b
 end
-local function parPerso(nom)
+function ns.parPerso(nom)
   local champs, persos, lots = RANGEMENT[nom].persos, {}, {}
   for k, c in pairs(AzerothCommuneDB.chars) do
     for _, f in ipairs(champs) do
@@ -85,10 +85,6 @@ end
 -- Les types pas encore dans leur module (#133 à #135) : déclarés ici, leurs accesseurs juste après.
 -- ponytail: transitoire, chaque déclaration part dans son module.
 for _, t in ipairs({
-  { nom = "inventaires", rangement = { persos = { "character", "equipped", "bags", "bank", "mail", "currencies" } },
-    sondes = { bags = "objet d'un conteneur" }, questions = { "Inventaire" } },
-  { nom = "métiers et compétences", rangement = { persos = { "professions", "skills" } }, questions = { "Metiers" },
-    quandChange = { "Metiers" } },
   { nom = "base des quêtes", rangement = {}, questions = { "BaseDesQuetes" } },
   { nom = "maîtres de métier", rangement = { base = { "trainers" } }, questions = { "BaseDesRecettes", "MaitresDuMetier" } },
   { nom = "marchands", rangement = { base = { "vendors" } }, questions = { "PrixAchat" } },
@@ -96,9 +92,6 @@ for _, t in ipairs({
     questions = { "Depot", "Objet", "TrouverObjet", "ChercherObjets" } },
 }) do ns.declarerType(t) end
 local lire = ns.lire
-for _, nom in ipairs({ "inventaires", "métiers et compétences" }) do
-  lire[nom] = function() return parPerso(nom) end
-end
 lire["maîtres de métier"] = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots["maîtres de métier"] end
 -- Objets (#52) : les objets relevés en jeu, puis le catalogue des objets (CatalogueObjets.lua, généré par
 -- tools/build_item_catalog.py de l'atelier depuis la table ItemSparse du client, hors du repo tant que la licence n'est pas
@@ -156,14 +149,6 @@ lire["base des quêtes"] = function()
   local lot = {}
   for f, v in pairs(ns.quetesReserveLot or {}) do lot[f] = v end
   return quetes, lot
-end
--- Lu par AzerothCommune.Personnage(guid) : le nom, le niveau et la faction d'un perso du joueur, gardés dans sa fiche à
--- chaque connexion (Base.lua) ; à défaut (fiche d'avant #128), ceux de son dernier relevé de la fiche (inventaires).
-function ns.personnage(guid)
-  local c = AzerothCommuneDB and AzerothCommuneDB.chars[guid]
-  if not (c and c.nom) then return nil end
-  local f = c.character or {}
-  return { guid = guid, nom = c.nom, niveau = c.niveau or f.level, faction = c.faction or f.faction }
 end
 
 -- Marchands : un lot mixte. Les marchands vus en jeu (relevé direct) et la base VendorData.lua, générée hors jeu (quel

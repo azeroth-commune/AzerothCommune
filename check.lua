@@ -55,7 +55,7 @@ local interdits = appelsInterdits("AzerothCommune", { "LibStub", "GameDataAPI", 
   "costCommand", "openCraftWindow", "SLASH_GAMEDATA", "GameDataDB", "GameDataItems", "GameDataMarket",
   "Handshake", "Negoce", "BeAGoodPal", "GameContext", "Compagnie" })
 assert(#interdits == 0, "dans le socle : " .. table.concat(interdits, ", "))
-assert(#fichiersCharges("AzerothCommune") == 19, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
+assert(#fichiersCharges("AzerothCommune") == 20, "les fichiers des deux, dans une seule TOC (les modules, #131, et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
 local nos = {}
 for _, dossier in ipairs(arg or {}) do
   for _, x in ipairs(appelsInterdits(dossier, { 'LibStub("LibCommune-1.0"', "GameDataAPI" })) do nos[#nos + 1] = x end
@@ -135,6 +135,7 @@ local function fausseBase(lire, personnage)
 end
 charger("AzerothCommune")
 local cadre = cadres[#cadres] -- celui d'AzerothCommune.lua : connexion, fin du combat
+charger("Personnage")
 charger("HV")
 local lib = AzerothCommune
 UnitFactionGroup = function() return "Alliance" end
@@ -145,22 +146,7 @@ for _, nom in ipairs({ "emplacements d'un conteneur", "objet d'un conteneur", "r
   assert(lib.Sondes()[nom] and lib.Sondes()[nom].etat == "pas encore vue", "jamais vérifiée : " .. nom)
 end
 
--- Personnage : GUID et nom « Prénom Nom », plus d'adresse (#35 : le jeu ne donne plus le royaume). Un chuchotement part
--- vers « Prénom Nom », la forme que le serveur accepte (au prénom seul : « Aucun joueur nommé 'Belegard' », 21/11/2026).
-assert(lib.Destinataire("Belegard Marteaudefer") == "Belegard Marteaudefer", "chuchotement : le nom complet")
-assert(lib.Destinataire("Belegard Marteaudefer-CAMWOWEU4Realm8PvP") == "Belegard Marteaudefer",
-  "« -Royaume » retiré : Forever le lit comme un nom de famille")
-assert(lib.Destinataire("Bob|cff") == "Bob|cff" and lib.Destinataire(nil) == nil, "illisible : tel quel")
-fausseBase()
-local moiP = lib.Personnage()
-assert(moiP.guid == MOI and moiP.nom == "Belegard Marteaudefer" and moiP.adresse == nil, "personnage connecté : GUID et nom")
-assert(lib.Adresse == nil, "plus d'adresse « Prénom-Royaume » (dernier appelant parti avec Handshake#29)")
-assert(lib.Personnage(MOI).nom == "Belegard Marteaudefer", "par son GUID")
-assert(lib.Personnage(ALT) == nil, "autre GUID sans fiche dans la base : inconnu")
-fausseBase(nil, function(g) if g == ALT then return { guid = ALT, nom = "Alt Dupont" } end end)
-assert(lib.Personnage(ALT).nom == "Alt Dupont" and lib.Personnage("Player-6942-0000DEAD") == nil, "un personnage du joueur : la fiche de la base")
-fausseBase()
-print("Azeroth Commune : personnage OK")
+lancerModule("Personnage", "personnage", { lib = lib, fausseBase = fausseBase, MOI = MOI, ALT = ALT })
 
 -- Royaume (#35) : le numéro de serveur du GUID du personnage, « 6942 » ; maison de l'HV « 6942-Alliance ». Rien n'est
 -- deviné : GetRealmName et GetNormalizedRealmName (vides depuis le build 71037) ne sont plus appelés.
@@ -226,19 +212,7 @@ mixte, tete = ns.fusionner({ { donnees = { [9] = { x = 1 } }, provenance = "rume
 assert(tete == "rumeur" and mixte[9].x == 1, "seule source, provenance inconnue")
 print("Azeroth Commune : lot mixte, la provenance la plus fiable gagne OK")
 
--- Sacs lus à l'instant (lib.Conteneurs, seule lecture des sacs, la base comprise : LibCommune#20), avec le lien de chaque
--- objet ; un sac vide est ignoré.
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bank = -1, BankBag_1 = 5 } }
-local CHARBON = "|cffffffff|Hitem:2772::::::::60:::::::|h[Minerai de fer]|h|r"
-local slots = { [0] = { { itemID = 2772, stackCount = 5, hyperlink = CHARBON } }, [1] = {}, [-1] = { { itemID = 2840, stackCount = 7, hyperlink = "|Hitem:2840|h" }, false } }
-C_Container = { GetContainerNumSlots = function(b) return slots[b] and #slots[b] or 0 end,
-  GetContainerItemInfo = function(b, s) return slots[b][s] or nil end }
-local sacs = lib.Conteneurs(lib.EstSac)
-assert(sacs.Backpack.size == 1 and sacs.Backpack.items[1].link == CHARBON and sacs.Backpack.items[1].count == 5, "lien de l'objet")
-assert(not sacs.Bag_1 and not sacs.Bank, "sac vide ignoré ; la banque n'est pas un sac")
-assert(lib.Conteneurs(ns.estBanque).Bank.items[1].count == 7, "banque")
-assert(lib.EstSac("Bag_1") and lib.EstSac("ReagentBag") and not lib.EstSac("Bank") and ns.estBanque("BankBag_1"), "sacs et banque")
-print("Azeroth Commune : sacs lus à l'instant OK")
+lancerModule("Personnage", "sacs", { ns = ns, lib = lib })
 
 lancerModule("HV", "fournisseurs", { ns = ns, lib = lib, fausseBase = fausseBase })
 
@@ -683,26 +657,7 @@ do
     assert(#dits == avant + 1 and dits[#dits]:find(nom, 1, true), nom .. " : un seul avertissement, " .. (#dits - avant))
   end
 
-  -- Sacs (sans contexte : relancés par RelancerSondes) : un nombre d'emplacements ; un objet a son ID et son lien.
-  local LIEN = "|cffffffff|Hitem:2772::::::::60:::::::|h[Minerai de fer]|h|r"
-  Enum = { BagIndex = { Backpack = 0, Bag_1 = 1 } }
-  local sac = { [0] = { false, { itemID = 2772, stackCount = 5, hyperlink = LIEN } }, [1] = {} }
-  local taille = function(b) return #sac[b] end
-  C_Container = { GetContainerNumSlots = function(b) return taille(b) end, GetContainerItemInfo = function(b, s) return sac[b][s] or nil end }
-  ns.sondes["emplacements d'un conteneur"], ns.sondes["objet d'un conteneur"] = nil, nil
-  local relance = lib.RelancerSondes()
-  assert(relance["emplacements d'un conteneur"].etat == "vert" and relance["objet d'un conteneur"].etat == "vert", "sacs relancés : verts")
-  assert(relance["objet d'un conteneur"].valeur[1] == 2772 and relance["objet d'un conteneur"].valeur[2] == LIEN, "valeur : ID et lien")
-  sac[0][2] = { itemID = 2772, stackCount = 5 } -- sans lien
-  rougeUneFois("objet d'un conteneur", function() lib.Conteneurs(lib.EstSac) end)
-  local lu = lib.Conteneurs(lib.EstSac).Backpack.items[1]
-  assert(lu.id == 2772 and lu.count == 5 and lu.link == nil, "objet sans lien : rendu tel quel")
-  sac[0][2] = { itemID = 2772, stackCount = 5, hyperlink = LIEN }
-  taille = function() return nil end
-  rougeUneFois("emplacements d'un conteneur", function() lib.Conteneurs(lib.EstSac) end)
-  assert(next(lib.Conteneurs(lib.EstSac)) == nil, "pas de nombre d'emplacements : rien de lu, comme avant")
-  taille = function(b) return #sac[b] end
-  assert(lib.RelancerSondes()["emplacements d'un conteneur"].etat == "vert", "le nombre revient : verte")
+  lancerModule("Personnage", "sondesSacs", { ns = ns, lib = lib, etat = etat, rougeUneFois = rougeUneFois })
 
   -- Recettes (fenêtre ouverte : pas relancées) : la fiche de la première recette lisible a un nom, un produit (sauf un
   -- enchantement) et des composants ; les lignes suivantes ne sont pas vérifiées.
@@ -847,7 +802,7 @@ C_Item = {
 
 -- Le socle dans l'ordre de sa TOC, jusqu'à Base.lua ; Commerce.lua et Souscriptions.lua plus bas.
 local function charger(f, gns) assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", gns or ns) end
-for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Base" }) do charger(f) end
+for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Personnage", "Base" }) do charger(f) end
 -- Un export du socle (AzerothCommune.Exports), par sa clé.
 local function export(cle)
   for _, e in ipairs(AzerothCommune.Exports()) do if e.cle == cle then return e end end
@@ -1293,7 +1248,7 @@ ns.char, ns.run = char0, run0
 local realPrint = print
 lancerModule("HV", "scan", { ns = ns, lib = AzerothCommune, export = export })
 -- Royaume et faction relevés par la lib, qui les sonde (GameData#24) : plus d'appel direct dans le code chargé.
-for _, f in ipairs({ "Base.lua", "Commerce.lua", "HV.lua", "Souscriptions.lua" }) do
+for _, f in ipairs({ "Personnage.lua", "Base.lua", "Commerce.lua", "HV.lua", "Souscriptions.lua" }) do
   local code = io.open("AzerothCommune/" .. f):read("*a")
   for _, appel in ipairs({ "GetRealmName", "GetNormalizedRealmName", "UnitFactionGroup" }) do
     local n = select(2, code:gsub(appel .. "%(", ""))
@@ -1349,7 +1304,7 @@ local function session(nom, souscriptions)
   AzerothCommune = nil -- nouvelle session : le socle repart de zéro, seules les SavedVariables restent
   frames = {} -- [fichier] = son dernier cadre, et dans l'ordre de création
   local gns = {}
-  for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Base", "Commerce", "HV", "QuetesQuestieDB", "Souscriptions", "Questions" }) do
+  for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Personnage", "Base", "Commerce", "HV", "QuetesQuestieDB", "Souscriptions", "Questions" }) do
     local n = #frames
     charger(f, gns)
     if #frames > n then frames[f] = frames[#frames] end
@@ -1375,47 +1330,7 @@ ac("souscriptions")
 assert(table.concat(sortie, "\n"):find("inventaires : souscrit le " .. os.date("%Y-%m-%d") .. ", relevé (données gardées)", 1, true),
   table.concat(sortie, "\n"))
 
--- Sacs et banque relevés par lib.Conteneurs (LibCommune#20) : exactement ce que rendait la copie de GameData d'avant,
--- gardée ici comme référence.
-local function avant(keep)
-  local out, seen = {}, {}
-  for name, bag in pairs(Enum.BagIndex) do
-    if keep(name) and not seen[bag] then
-      seen[bag] = true
-      local size = C_Container.GetContainerNumSlots(bag)
-      if size and size > 0 then
-        local items = {}
-        for slot = 1, size do
-          local it = C_Container.GetContainerItemInfo(bag, slot)
-          if it then items[#items + 1] = { id = it.itemID, count = it.stackCount, link = it.hyperlink } end
-        end
-        out[name] = { size = size, items = items }
-      end
-    end
-  end
-  return out
-end
-local function isBag(n) return n == "Backpack" or n == "Keyring" or n == "ReagentBag" or n:find("^Bag_") ~= nil end
-local function isBank(n) return n:find("[Bb]ank") ~= nil end
-local function pareil(a, b)
-  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-  for k, v in pairs(a) do if not pareil(v, b[k]) then return false end end
-  for k in pairs(b) do if a[k] == nil then return false end end
-  return true
-end
-local bags = AzerothCommuneDB.chars[A].bags
-assert(bags.Backpack and bags.Bag_1 and bags.Keyring and bags.ReagentBag, "sacs manquants")
-assert(not bags.Bag_2, "un sac de 0 place ne doit pas apparaître")
-assert(not bags.Bank and not bags.Reagentbank, "la banque n'est pas un sac")
-assert(bags.Backpack.items[1].id == 100 and bags.Backpack.items[1].count == 3 and bags.Backpack.items[1].link == "l")
-assert(pareil(bags, avant(isBag)), "sacs : le même relevé qu'avant")
-frames.Base.fn(frames.Base, "BANKFRAME_OPENED")
-local bank, n = AzerothCommuneDB.chars[A].bank, 0
-for _ in pairs(bank) do n = n + 1 end
-assert(n == 3, "banque : Bank, Reagentbank et un seul des deux noms de l'onglet 1, trouvé " .. n)
-assert(pareil(bank, avant(isBank)), "banque : le même relevé qu'avant")
-frames.Base.fn(frames.Base, "BANKFRAME_CLOSED")
-print("Azeroth Commune : sacs et banque par lib.Conteneurs, comme avant OK")
+lancerModule("Personnage", "sacsEtBanque", { cadres = function() return frames end, A = A })
 assert(not objetsScannes(), "objets sans souscription : pas de scan des objets")
 for nom in pairs(gns.rangement) do assert(type(gns.lire[nom]) == "function", "accesseur de la base : " .. nom) end
 
@@ -1569,25 +1484,7 @@ ac("souscriptions")
 assert(table.concat(sortie, "\n"):find("base des recettes : souscrit le", 1, true), table.concat(sortie, "\n"))
 print("Azeroth Commune : souscription à la base des recettes OK")
 
--- Fiches par GUID (LibCommune#19), avec le nom « Prénom Nom » ; un autre perso du joueur se lit par sa fiche.
--- (SavedVariables neuves : plus de reprise des fiches d'avant le GUID.)
-NOM_DE_FAMILLE.Alice = "Dupont"
-AzerothCommuneDB = { souscriptions = { inventaires = os.time() } }
-AzerothCommuneItems, AzerothCommuneMarket = nil, nil
-gns, glib = session("Alice")
-local fa = AzerothCommuneDB.chars[A]
-assert(fa and fa.nom == "Alice Dupont" and fa.adresse == nil and fa.bags, "fiche sous le GUID, avec le nom")
-local pa = glib.Personnage(A)
-assert(pa.guid == A and pa.adresse == nil and pa.nom == "Alice Dupont", "AzerothCommune.Personnage : le perso connecté")
-assert(gns.personnage(A).nom == "Alice Dupont" and gns.personnage("Player-6942-0000DEAD") == nil, "accesseur privé personnage")
-gns, glib = session("Bob")
-assert(glib.Personnage(A).nom == "Alice Dupont" and glib.Personnage(A).adresse == nil, "un autre perso du joueur : sa fiche dans la base")
-for k in pairs(lireBase(gns, "inventaires", "tous").persos) do assert(k:find("^Player%-"), "lu : seulement des GUID, pas " .. k) end
-local exportPerso
-for _, e in ipairs(glib.Exports()) do if e.cle == "perso" then exportPerso = e end end
-assert(next(exportPerso.donnees()) == B, "export perso : sous le GUID")
-NOM_DE_FAMILLE.Alice = nil
-print("Azeroth Commune : fiches par GUID OK")
+lancerModule("Personnage", "fiches", { session = session, NOM_DE_FAMILLE = NOM_DE_FAMILLE, A = A, B = B })
 
 -- La base des marchands générée (#82) : une source par objet selon sa catégorie (patrons des recettes : Fabrikao ; le reste,
 -- composants compris : QuestieDB), sans les objets vendus seulement en stock limité (cMaNGOS), prix du client ; et le prix
@@ -1765,6 +1662,7 @@ do
   local ns = { signaler = function(e) erreurs[#erreurs + 1] = e end, souscrit = function(t) return souscrit and t == "inventaires" end }
   local function charger(f) assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", ns) end
   charger("AzerothCommune")
+  charger("Personnage")
   local lib = AzerothCommune
   AzerothCommuneDB = { chars = {
     [MOI] = { nom = "Belegard Marteaudefer" },
@@ -1889,7 +1787,7 @@ do (function()
   local function dire(m) GLOBAUX.print("Azeroth Commune : " .. m .. " OK") end
   -- Ce que lisent les phases « questions » des modules (check/<Module>.lua).
   local Q = { AC = AC, lib = lib, ns = ns, jeu = jeu, MOI = MOI, ALT = ALT, ALT2 = ALT2, AILLEURS = AILLEURS, lien = lien, noop = noop,
-    dire = dire }
+    dire = dire, guidDe = guidDe }
 
   -- L'adapter : le socle chargé, jamais dans la TOC ni dans le zip.
   assert(type(lib.Inventaire) == "function" and AC.moi() == MOI, "le socle chargé par l'adapter, le connecté du jeu")
@@ -1904,9 +1802,7 @@ do (function()
   -- Chaque type déclare une sonde par relevé (#131) : chaque champ de son rangement (et sa SavedVariable) nomme une sonde
   -- déclarée. Les relevés pas encore sondés (A_VENIR) le seront par #133 à #135 ; un relevé sans sonde fait échouer.
   local A_VENIR = {}
-  for _, x in ipairs({ "inventaires : bank", "inventaires : character", "inventaires : currencies", "inventaires : equipped",
-    "inventaires : mail", "maîtres de métier : trainers", "marchands : vendors", "métiers et compétences : professions",
-    "métiers et compétences : skills" }) do A_VENIR[x] = true end
+  for _, x in ipairs({ "maîtres de métier : trainers", "marchands : vendors" }) do A_VENIR[x] = true end
   local sansSonde, manquent = relevesSansSonde(ns, lib.Sondes()), {}
   for _, x in ipairs(sansSonde) do if A_VENIR[x] then A_VENIR[x] = nil else manquent[#manquent + 1] = x end end
   assert(#manquent == 0, "un relevé sans sonde : " .. table.concat(manquent, ", "))
@@ -1939,35 +1835,8 @@ do (function()
   assert(AzerothCommuneDB.souscriptions.inventaires == vieille, "au plus une fois par session et par type")
   dire("souscription implicite, relevé aussitôt")
 
-  -- Inventaire : par objet et par lieu, rempli en forme de réponse ; nil pour un personnage jamais relevé.
-  AC.remplir{ inventaires = {
-    [MOI] = { [3575] = { sacs = 20, banque = 5 }, [2589] = { courrier = 2, equipe = 1 } },
-    [ALT] = { [2772] = { sacs = 3, courrier = 4 } } } }
-  local inv = lib.Inventaire()
-  assert(inv[3575].sacs == 20 and inv[3575].banque == 5 and inv[3575].courrier == 0 and inv[3575].equipe == 0, "sacs et banque")
-  assert(inv[2589].courrier == 2 and inv[2589].equipe == 1 and inv[2589].sacs == 0, "courrier et équipé, des nombres")
-  assert(lib.Inventaire(MOI)[3575].sacs == 20 and lib.Inventaire(ALT)[2772].courrier == 4, "par GUID, un autre personnage")
-  assert(lib.Inventaire(ALT2) == nil, "jamais relevé : nil")
-  -- Les sacs du connecté : ceux de l'instant, pas ceux du dernier relevé.
-  AC.remettre()
-  jeu.sac = { { itemID = 2772, stackCount = 5, hyperlink = lien(2772) } }
-  AC.evenement("PLAYER_LOGIN") -- le relevé de la connexion (sacs : 5 minerais)
-  jeu.sac[1].stackCount, jeu.sac[2] = 12, { itemID = 3575, stackCount = 1, hyperlink = lien(3575) }
-  inv = lib.Inventaire()
-  assert(inv[2772].sacs == 12 and inv[3575].sacs == 1, "sacs du connecté lus à l'instant")
-  -- Le courrier, complété des achats à l'HV (Achats.lua) et des lettres envoyées à mes personnages (Lettres.lua).
-  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" } },
-    inventaires = { [MOI] = { [2772] = { courrier = 1 } }, [ALT] = {} } }
-  C_AuctionHouse.StartCommoditiesPurchase(2772, 10)
-  AC.evenement("COMMODITY_PRICE_UPDATED", 50, 500)
-  C_AuctionHouse.ConfirmCommoditiesPurchase(2772, 10)
-  AC.evenement("COMMODITY_PURCHASE_SUCCEEDED")
-  assert(lib.Inventaire()[2772].courrier == 11, "achat à l'HV : au courrier tout de suite")
-  jeu.jointes = { { 3575, 20 } }
-  SendMail("durgan", "Pour le projet", "")
-  AC.evenement("MAIL_SEND_SUCCESS")
-  assert(lib.Inventaire(ALT)[3575].courrier == 20, "lettre envoyée à mon personnage : à son courrier")
-  dire("inventaire")
+  lancerModule("Personnage", "questions", Q)
+  lancerModule("Personnage", "sondesReleves", Q)
 
   -- Métiers : les deux relevés fusionnés (le meilleur rang, le plus grand plafond) ; connues sans difficulté, nil sans recette
   -- relevée. Relevés simulés : la fiche (connexion) puis la fenêtre du métier.
@@ -2018,28 +1887,6 @@ do (function()
 
 
 
-  -- Personnages : le connecté lu dans le jeu, les autres d'après leur fiche ; MonPersonnage (la règle des lettres).
-  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde", niveau = 42, faction = "Horde" },
-    [ALT2] = { nom = "Alice Dupont", niveau = 12, faction = "Alliance" }, [AILLEURS] = { nom = "Homonyme Lointain" } } }
-  local p = lib.Personnage()
-  assert(p.guid == MOI and p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "le connecté")
-  p = lib.Personnage(ALT)
-  assert(p.nom == "Durgan Bourselourde" and p.niveau == 42 and p.faction == "Horde", "un autre : sa fiche")
-  assert(lib.Personnage("Player-6942-0000DEAD") == nil, "inconnu : nil")
-  local tous = lib.Personnages()
-  assert(#tous == 4 and tous[1].guid == MOI and tous[2].guid == ALT2 and tous[3].guid == ALT, "le connecté d'abord, puis par nom")
-  for _, nom in ipairs({ "durgan", "Durgan Bourselourde", "DURGAN-Forgefer", " Durgan " }) do
-    assert(lib.MonPersonnage(nom) == ALT, "désigne mon personnage : « " .. nom .. " »")
-  end
-  assert(lib.MonPersonnage("Durgan Autrenom") == nil and lib.MonPersonnage("Homonyme") == nil and lib.MonPersonnage(nil) == nil,
-    "un autre nom de famille, un autre royaume, rien : nil")
-  AC.remplir{}
-  AC.evenement("PLAYER_LOGIN") -- la fiche du connecté, écrite à sa connexion
-  UnitGUID = function(u) if u == "player" then return ALT end end -- plus tard, connecté sur un autre de mes personnages
-  p = lib.Personnage(MOI)
-  assert(p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "fiche écrite à la connexion")
-  UnitGUID = guidDe
-  dire("personnage, personnages, MonPersonnage")
 
   -- Objet : du relevé, à défaut du catalogue, à défaut du cache du jeu ; inconnu : demandé au serveur, retenu pour la session.
   AC.remplir{ objets = { [3575] = { nom = "Barre de fer", lien = lien(3575), prixRevente = 100 } } }
