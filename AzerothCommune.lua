@@ -290,136 +290,31 @@ function lib.Destinataire(nom)
   return nom:match("^([^%-]+)%-[^%-]+$") or nom
 end
 
----------------------------------------------------------------------------------------------------
--- Relevé des recettes connues, dans la fenêtre de métier ouverte (API moderne C_TradeSkillUI de Forever) : toutes
--- les recettes du métier, apprises ou non, avec produit et composants. La base sauvegarde ce qu'il rend (Commerce.lua). Rend
--- { metier, rang, max, connues = { [clé] = difficulté }, recettes = { [clé] = … }, total, illisibles, premiereErreur }, ou
--- nil, raison (et le métier pour « liste vide »).
-local DIFFICULTE = { [0] = "optimal", [1] = "medium", [2] = "easy", [3] = "trivial" } -- Enum.TradeskillRelativeDifficulty
 
--- Sonde : la fiche de la première recette lisible (relevé en masse) a un nom, un produit (sauf un enchantement) et des
--- composants. Fenêtre de métier ouverte : pas de relevé sans contexte, RelancerSondes la saute.
--- ponytail: une liste vide n'est pas rouge : c'est l'état passager juste après l'ouverture (TRADE_SKILL_LIST_UPDATE
--- suit) ; une liste toujours vide ne se verrait qu'à « pas encore vue ». La sonder si ce cas arrive.
-ns.declarerSonde("recettes", "la fiche d'une recette (GetRecipeInfo, GetRecipeSchematic) porte un nom, un produit (sauf un enchantement) et ses composants",
-  function(nom, produit, composants, enchant)
-    return nonVide(nom) and (type(produit) == "number" or enchant == true) and type(composants) == "number" and composants > 0
-  end)
 
-function ns.releverRecettes()
-  local T = C_TradeSkillUI
-  local p = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-  local metier = p and p.professionName
-  if not metier or metier == "" then return nil, "pas de métier ouvert" end
-  -- Pièges vus dans Mastercraft : une fenêtre liée (le métier d'un autre joueur) ou d'un PNJ n'est pas à nous ; et
-  -- juste après l'ouverture, la liste peut encore être celle du métier précédent.
-  if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
-    or (T.IsNPCCrafting and T.IsNPCCrafting()) then return nil, "métier d'un autre" end
-  -- GetAllRecipeIDs (non documentée, utilisée par DataStore sur ce client) ignore filtres et en-têtes repliés.
-  local liste = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or T.GetFilteredRecipeIDs()
-  if liste and liste[1] and T.GetProfessionInfoByRecipeID then
-    local owner = T.GetProfessionInfoByRecipeID(liste[1])
-    if owner and owner.professionName ~= metier and owner.parentProfessionName ~= metier then return nil, "liste pas à jour" end
-  end
-  if not liste or #liste == 0 then return nil, "liste vide", metier end -- TRADE_SKILL_LIST_UPDATE suivra
-  local r = { metier = metier, rang = p.skillLevel, max = p.maxSkillLevel, connues = {}, recettes = {}, total = #liste, illisibles = 0 }
-  local sondee = false
-  for _, id in ipairs(liste) do
-    -- une recette qui fait planter l'API ne doit pas faire perdre tout le métier
-    local ok, err = pcall(function()
-      local info = T.GetRecipeInfo(id)
-      if not info or info.isDummyRecipe then return end
-      local s = T.GetRecipeSchematic(id, false)
-      local composants = {}
-      for _, slot in ipairs(s and s.reagentSlotSchematics or {}) do
-        local rg = slot.reagents and slot.reagents[1]
-        local base = not Enum.CraftingReagentType or slot.reagentType == nil or slot.reagentType == Enum.CraftingReagentType.Basic
-        if rg and base and slot.required ~= false then -- composants de base seulement (pas les optionnels)
-          composants[#composants + 1] = { id = rg.itemID, currency = rg.currencyID, qty = slot.quantityRequired }
-        end
-      end
-      if not sondee then
-        sondee = true
-        sonder("recettes", info.name, s and s.outputItemID, #composants, info.isEnchantingRecipe)
-      end
-      r.recettes[id] = {
-        profession = metier, name = info.name, output = s and s.outputItemID, reagents = composants,
-        made_min = s and s.quantityMin, made_max = s and s.quantityMax ~= s.quantityMin and s.quantityMax or nil,
-        enchant = info.isEnchantingRecipe or nil, icon = info.icon,
-      }
-      if info.learned then r.connues[id] = DIFFICULTE[info.relativeDifficulty] or info.relativeDifficulty or true end
-    end)
-    if not ok then r.illisibles, r.premiereErreur = r.illisibles + 1, r.premiereErreur or (id .. " : " .. tostring(err)) end
-  end
-  return r
-end
-
--- Range un relevé de la fenêtre (r) dans metiers = { [métier] = { rank, max, known } } : sa liste prime ; une recette
--- connue qu'elle ne liste pas du tout (trouvée sans fenêtre) reste. Rend l'entrée du métier.
-function ns.rangerRecettes(metiers, r)
-  for id, v in pairs(metiers[r.metier] and metiers[r.metier].known or {}) do
-    if type(id) == "number" and not r.recettes[id] then r.connues[id] = v end -- clé « Métier:Nom » : ancien relevé, pas reprise
-  end
-  metiers[r.metier] = { rank = r.rang, max = r.max, known = r.connues }
-  return metiers[r.metier]
-end
-
----------------------------------------------------------------------------------------------------
--- Relevé des recettes connues sans la fenêtre : sur Forever, IsPlayerSpell(ID du sort de la recette) dit vrai pour une
--- recette connue (idée vue dans Mastercraft, dont le code n'est pas repris). Pour chaque métier du personnage, interroge
--- les recettes candidates (recettes = { [ID] = { profession, … } } : la base passe les recettes vues et la réserve,
--- Commerce.lua). PAR_IMAGE par image, jamais en combat (reprise à la fin du combat). Fusionne dans
--- metiers = { [métier] = { rank, max, known } } : ajoute les connues qui manquent (true), ne retire rien, garde la
--- difficulté lue en fenêtre. fini() une fois tout interrogé.
-local PAR_IMAGE = 60
--- Le cadre du socle : à la connexion (tous les add-ons chargés), les sondes sont relancées, une sonde rouge prévient
--- tout de suite ; à la fin d'un combat, le relevé sans fenêtre en pause reprend.
-local cadre, reprise = CreateFrame("Frame"), nil
+-- Le cadre du socle : à la connexion (tous les add-ons chargés), les sondes sont relancées, une sonde rouge prévient tout de
+-- suite.
+local cadre = CreateFrame("Frame")
 pcall(cadre.RegisterEvent, cadre, "PLAYER_LOGIN")
-cadre:SetScript("OnEvent", function(_, evenement)
-  if evenement == "PLAYER_LOGIN" then lib.RelancerSondes() return end
-  local r = reprise -- PLAYER_REGEN_ENABLED
-  reprise = nil
-  if r then r() end
-end)
+cadre:SetScript("OnEvent", function() lib.RelancerSondes() end)
 
-function ns.releverRecettesSansFenetre(metiers, recettes, fini)
-  if not (IsPlayerSpell and GetProfessions) then return nil, "API absente" end
-  local miens = {}
-  for _, index in pairs({ GetProfessions() }) do -- des index, avec des trous
-    local nom, _, rang, max = GetProfessionInfo(index)
-    if nom then miens[nom] = { rang, max } end
-  end
-  local file, vu = {}, {}
-  local function candidate(id, metier)
-    if type(id) == "number" and miens[metier] and not vu[id] then vu[id], file[#file + 1] = true, { id, metier } end
-  end
-  -- ponytail: un métier se reconnaît à son nom ; une recette sous un nom d'une autre langue que le client ne sert pas.
-  for id, rec in pairs(recettes or {}) do candidate(id, type(rec) == "table" and rec.profession) end
-  local i = 0
-  local function image()
-    if InCombatLockdown() then
-      reprise = image -- ponytail: un seul relevé en pause à la fois (il n'y en a qu'un par session)
-      pcall(cadre.RegisterEvent, cadre, "PLAYER_REGEN_ENABLED")
-      return
-    end
-    for _ = 1, PAR_IMAGE do
-      i = i + 1
-      local c = file[i]
-      if not c then if fini then fini() end return end
-      local ok, connue = pcall(IsPlayerSpell, c[1]) -- un ID que ce client ignore n'arrête pas le relevé
-      if ok and connue then
-        local m = metiers[c[2]] or { known = {} }
-        metiers[c[2]], m.rank, m.max = m, miens[c[2]][1], miens[c[2]][2]
-        m.known[c[1]] = m.known[c[1]] or true
-      end
-    end
-    C_Timer.After(0, image)
-  end
-  image()
-  return true
+-- L'ID d'un objet dans son lien (« |Hitem:2589:… »), nil sans.
+function ns.itemIDOf(link) return tonumber(link and link:match("item:(%d+)")) end
+
+-- Le PNJ de la fenêtre ouverte (maître, marchand) : son ID (6e champ du GUID « Creature-0-…-npcID-… ») et où on l'a vu.
+function ns.pnj()
+  local guid = UnitGUID("npc")
+  local id = guid and tonumber((select(6, strsplit("-", guid))))
+  local map = C_Map.GetBestMapForUnit("player")
+  local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+  local x, y = nil, nil
+  if pos then x, y = pos:GetXY() end
+  return id or UnitName("npc"), {
+    name = UnitName("npc"), zone = GetZoneText(), subzone = GetSubZoneText(), map = map,
+    x = x and math.floor(x * 1000) / 10, y = y and math.floor(y * 1000) / 10,
+    faction = lib.Faction(), seen = ns.now(),
+  }
 end
-
 
 ---------------------------------------------------------------------------------------------------
 -- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (Commerce.lua),
@@ -496,8 +391,10 @@ function ns.ecouter(evenements, fn, typeDe)
   local f = CreateFrame("Frame")
   for _, e in ipairs(evenements) do pcall(f.RegisterEvent, f, e) end -- un événement absent de ce client n'arrête pas les autres
   f:SetScript("OnEvent", function(_, e, ...)
-    AzerothCommuneDB.events = AzerothCommuneDB.events or {}
-    AzerothCommuneDB.events[e] = ns.now()
+    if AzerothCommuneDB then -- pas encore chargée : le premier événement d'un module est toujours après ADDON_LOADED, sauf en test
+      AzerothCommuneDB.events = AzerothCommuneDB.events or {}
+      AzerothCommuneDB.events[e] = ns.now()
+    end
     if typeDe and typeDe[e] and not ns.souscrit(typeDe[e]) then return end
     fn(e, ...)
   end)

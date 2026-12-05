@@ -210,18 +210,9 @@ f:SetScript("OnEvent", function(_, event, a1, a2)
   end
 end)
 
--- Les exports du socle (/ac export <clé>, ou la liste de Diagnostic) : chacun photographie une partie de la base en
--- grilles (AzerothCommune.Exporter), sans /reload. Rendus par AzerothCommune.Exports() avant ceux des add-ons regroupés ;
--- ceux d'un type déclaré viennent de sa déclaration (ns.declarerType).
-for _, e in ipairs({
-  { cle = "recettes", libelle = "Recettes", description = "toutes les recettes vues, avec produit et composants",
-    donnees = function() return AzerothCommuneDB.recipes end },
-  { cle = "marchands", libelle = "Marchands", description = "ce que chaque marchand visité vend, et à quel prix",
-    donnees = function() return AzerothCommuneDB.vendors end },
-  { cle = "maitres", libelle = "Maîtres", description = "ce que chaque maître enseigne, prix et niveau requis",
-    donnees = function() return AzerothCommuneDB.trainers end },
-}) do table.insert(ns.exportsSocle, e) end
-
+-- Les exports du socle (/ac export <clé>, ou la liste de Diagnostic) : chacun photographie une partie de la base en grilles
+-- (AzerothCommune.Exporter), sans /reload ; déclarés par chaque type (ns.declarerType), rendus par AzerothCommune.Exports()
+-- avant ceux des add-ons regroupés.
 -- /ac export <clé> : l'export déclaré sous cette clé, par le socle ou n'importe quel add-on regroupé
 -- (AzerothCommune.Exports) ; sans clé (ou une clé inconnue), la liste des clés. L'image est nommée « ac-<clé> ». La
 -- liste à cliquer est dans Diagnostic, l'add-on de debug de l'atelier.
@@ -265,7 +256,11 @@ SlashCmdList.AZEROTHCOMMUNE = function(msg)
   end
   print(("Azeroth Commune : %d perso(s). Objets : %d connus du client (IDs lus jusqu'à %d sur %d), %d avec détails, %d inconnus du serveur. Scan %s (/ac objets)."):format(
     chars, total, math.min(AzerothCommuneItems.next_id - 1, MAX_ITEM_ID), MAX_ITEM_ID, named, unknown, AzerothCommuneDB.item_scan and "en marche" or "en pause"))
-  print("  " .. ns.commerceStatus())
+  local function compter(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+  local m = AzerothCommuneMarket[ns.maisonHV()]
+  print(("  Recettes : %d. Maîtres : %d. Marchands : %d. Hôtel des ventes : %s."):format(compter(AzerothCommuneDB.recipes),
+    compter(AzerothCommuneDB.trainers), compter(AzerothCommuneDB.vendors),
+    m and (compter(m.items) .. " objets, scan du " .. m.scanned) or "pas encore scanné (ouvre l'HV)"))
   for name, err in pairs(char().errors) do print("  erreur", name, err) end
   for name, err in pairs(AzerothCommuneDB.errors) do print("  erreur", name, err) end
   print("  /reload pour écrire la base sur le disque. /ac souscriptions : ce qui est relevé. /ac export <clé> : photographier un export (sans clé : la liste). /ac retour : signaler un problème.")

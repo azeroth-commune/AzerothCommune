@@ -21,6 +21,7 @@ RecettesReserve.lua
 QuetesReserve.lua
 QuetesQuestieDB.lua
 CatalogueObjets.lua
+Recettes.lua
 Commerce.lua
 HV.lua
 Souscriptions.lua

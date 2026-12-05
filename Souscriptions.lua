@@ -86,13 +86,11 @@ end
 -- ponytail: transitoire, chaque déclaration part dans son module.
 for _, t in ipairs({
   { nom = "base des quêtes", rangement = {}, questions = { "BaseDesQuetes" } },
-  { nom = "maîtres de métier", rangement = { base = { "trainers" } }, questions = { "BaseDesRecettes", "MaitresDuMetier" } },
   { nom = "marchands", rangement = { base = { "vendors" } }, questions = { "PrixAchat" } },
   { nom = "objets", rangement = { sv = "AzerothCommuneItems" }, sondes = { AzerothCommuneItems = "nom d'objet" },
     questions = { "Depot", "Objet", "TrouverObjet", "ChercherObjets" } },
 }) do ns.declarerType(t) end
 local lire = ns.lire
-lire["maîtres de métier"] = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots["maîtres de métier"] end
 -- Objets (#52) : les objets relevés en jeu, puis le catalogue des objets (CatalogueObjets.lua, généré par
 -- tools/build_item_catalog.py de l'atelier depuis la table ItemSparse du client, hors du repo tant que la licence n'est pas
 -- choisie : absent d'un repo cloné tel quel) pour les autres, chaque ligne marquée « extrait du client ». Un objet relevé

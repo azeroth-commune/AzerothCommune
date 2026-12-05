@@ -1,7 +1,7 @@
 -- Azeroth Commune, les questions (ADR 0005 de l'atelier, #128) : ce que les add-ons demandent aux données relevées, en mots
 -- du langage commun, sans rien savoir du rangement du socle. Leur liste et la forme de chaque réponse sont dans l'en-tête
 -- d'AzerothCommune.lua ; ici, celles qui n'ont pas d'autre place (Personnage, Personnages, MonPersonnage, Inventaire et Metiers
--- sont dans Personnage.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, MaitresDuMetier dans Commerce.lua, Cours, EtatHV,
+-- sont dans Personnage.lua, QuiSaitFabriquer, BaseDesRecettes, MaitresDuMetier et Ecarts dans Recettes.lua, Objet, TrouverObjet et ChercherObjets dans Interface.lua, Cours, EtatHV,
 -- PrixAchat et Depot dans HV.lua).
 -- Chaque question commence par ns.poser(son nom) : la souscription implicite à ses types (AzerothCommune.lua). Les lignes de
 -- l'HV et les prix des marchands sont gardés le temps d'une image (ns.image), vidés à chaque relevé.
@@ -12,17 +12,6 @@ local lib = AzerothCommune
 local function chars() return AzerothCommuneDB and AzerothCommuneDB.chars or {} end
 
 ---------------------------------------------------------------------------------------------------
--- Mes personnages qui connaissent la recette (clé de la base des recettes), le connecté d'abord, puis par nom.
-function lib.QuiSaitFabriquer(cle)
-  ns.poser("QuiSaitFabriquer")
-  local out = {}
-  for guid, c in pairs(chars()) do
-    for _, m in pairs(c.recipes or {}) do
-      if type(m.known) == "table" and m.known[cle] ~= nil then out[#out + 1] = guid break end
-    end
-  end
-  return ns.trierPersos(out)
-end
 
 ---------------------------------------------------------------------------------------------------
 -- Prix des marchands (PrixAchat, HV.lua) : { [itemID] = prix unitaire } du marchand le moins cher, payé en or, hors stock
@@ -45,28 +34,8 @@ function ns.prixMarchands()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Les deux bases rendues entières (vraies tables, lecture seule par contrat). La base des recettes est gardée par le socle
--- jusqu'au prochain relevé qui la change (Commerce.lua) ; poser la question souscrit aussi aux maîtres de métier, dont vient
--- prix_maitre. Les noms des objets des recettes vues (le produit, les composants), quand rien ne les connaît, sont demandés au
--- serveur, une fois par recette et par session, parcourus une fois par base : la demande que Composants et Handshake faisaient
--- chacun.
-local nomsDemandes, parcourue = {}, nil -- [clé] = true ; la base déjà parcourue
-function lib.BaseDesRecettes()
-  ns.poser("BaseDesRecettes")
-  local d = (ns.lire["base des recettes"]())
-  if d ~= parcourue then
-    parcourue = d
-    for k, r in pairs(d or {}) do
-      if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
-        nomsDemandes[k] = true
-        if r.output then ns.demanderNom(r.output) end
-        for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.demanderNom(rg.id) end end
-      end
-    end
-  end
-  return d and next(d) and d or nil
-end
 
+-- La base des quêtes rendue entière (vraie table, lecture seule par contrat).
 function lib.BaseDesQuetes()
   ns.poser("BaseDesQuetes")
   local d = (ns.lire["base des quêtes"]())
