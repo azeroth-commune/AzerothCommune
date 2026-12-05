@@ -167,18 +167,23 @@ function lib.Depot(id, qty, duree)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Les deux bases rendues entières (vraies tables, lecture seule par contrat). Les noms des objets des recettes vues (le produit,
--- les composants), quand rien ne les connaît, sont demandés au serveur, une fois par recette et par session : la demande que
--- Composants et Handshake faisaient chacun.
-local nomsDemandes = {} -- [clé] = true
+-- Les deux bases rendues entières (vraies tables, lecture seule par contrat). La base des recettes est gardée par le socle
+-- jusqu'au prochain relevé qui la change (Commerce.lua) ; poser la question souscrit aussi aux maîtres de métier, dont vient
+-- prix_maitre. Les noms des objets des recettes vues (le produit, les composants), quand rien ne les connaît, sont demandés au
+-- serveur, une fois par recette et par session, parcourus une fois par base : la demande que Composants et Handshake faisaient
+-- chacun.
+local nomsDemandes, parcourue = {}, nil -- [clé] = true ; la base déjà parcourue
 function lib.BaseDesRecettes()
   ns.poser("BaseDesRecettes")
   local d = (ns.lire["base des recettes"]())
-  for k, r in pairs(d or {}) do
-    if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
-      nomsDemandes[k] = true
-      if r.output then ns.demanderNom(r.output) end
-      for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.demanderNom(rg.id) end end
+  if d ~= parcourue then
+    parcourue = d
+    for k, r in pairs(d or {}) do
+      if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
+        nomsDemandes[k] = true
+        if r.output then ns.demanderNom(r.output) end
+        for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.demanderNom(rg.id) end end
+      end
     end
   end
   return d and next(d) and d or nil
@@ -194,6 +199,7 @@ end
 -- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé,
 -- ns.signalerReleve). ponytail: seuls ces deux relevés signalent ; un autre type signalera quand une question en aura besoin.
 local SIGNAL = { Metiers = "métiers et compétences", Cours = "cours de l'HV", EtatHV = "cours de l'HV" }
+ns.signalDe = SIGNAL -- l'adapter de test : AC.signaler(question)
 function lib.QuandChange(question, fn)
   local t = SIGNAL[question]
   if not t then return nil, "pas de rappel pour cette question" end

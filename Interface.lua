@@ -193,14 +193,18 @@ function lib.NomObjet(id)
   return o and (o.lien or o.nom) or ("objet " .. id)
 end
 
--- Un objet d'après un lien, un ID, ou son nom exact (sans casse) parmi les objets (relevés, puis le catalogue), à défaut le
--- nom d'une recette de la base des recettes (on rend alors son produit ; un enchantement n'en a pas : on cherche plus loin).
+-- Un objet d'après un lien, un ID, ou son nom exact (sans casse) parmi les objets (relevés, puis le catalogue), puis ceux
+-- arrivés du serveur pendant la session (ns.objetsDeSession), à défaut le nom d'une recette de la base des recettes (on rend
+-- alors son produit ; un enchantement n'en a pas : on cherche plus loin).
 function lib.TrouverObjet(text)
   local id = tonumber(text:match("item:(%d+)")) or tonumber(text)
   if id then return id end
   ns.poser("TrouverObjet")
   local wanted = text:lower()
   for iid, it in pairs(ns.lire.objets() or {}) do
+    if it.name and it.name:lower() == wanted then return iid end
+  end
+  for iid, it in pairs(ns.objetsDeSession) do
     if it.name and it.name:lower() == wanted then return iid end
   end
   for _, r in pairs(ns.lire["base des recettes"]() or {}) do

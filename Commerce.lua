@@ -71,6 +71,7 @@ local function scanTradeSkill(c)
   end
   if not r then return false end -- pas notre métier, ou données pas prêtes : TRADE_SKILL_LIST_UPDATE suivra
   for id, rec in pairs(r.recettes) do AzerothCommuneDB.recipes[id] = rec end
+  ns.baseChangee()
   AzerothCommuneDB.errors["recipes:" .. r.metier] = r.premiereErreur and (r.illisibles .. " recette(s) illisible(s), ex. " .. r.premiereErreur) or nil
   if not c then return false end
   c.recipes = c.recipes or {}
@@ -250,7 +251,7 @@ end
 -- Puis les maîtres relevés (appliquerMaitres) l'emportent sur les deux. Lot : relevé direct dès qu'une recette est vue ou
 -- qu'un maître en a donné une ; la réserve seule, comme le catalogue des objets : le lot de la réserve (extrait du client),
 -- peut-être périmé sous un autre build ou sans lot.
-ns.lire["base des recettes"] = function()
+local function fusionnerBase()
   local vues, res, d, fait = AzerothCommuneDB.recipes or {}, reserveRecettes(), {}, {}
   for k, r in pairs(vues) do
     local c = res[k]
@@ -273,6 +274,22 @@ ns.lire["base des recettes"] = function()
   -- ponytail: GetBuildInfo est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
   lot.provenance, lot.perime = "extrait du client", not (GetBuildInfo and lot.build == ns.build()) or nil
   return d, lot
+end
+-- La base fusionnée est gardée jusqu'au prochain relevé qui la change (#129 : le Négoce la demande à chaque sort réussi) :
+-- une fenêtre de métier ou un maître vus (ns.baseChangee), ou d'autres tables sous elle (recettes vues, maîtres relevés,
+-- réserve et son lot : /ac effacer, l'adapter de test). La même table est rendue tant qu'elle vaut : en lecture seule par
+-- contrat.
+local gardee -- { d, lot, sous = { tables d'où elle vient } }
+function ns.baseChangee() gardee = nil end
+ns.lire["base des recettes"] = function()
+  local sous = { AzerothCommuneDB.recipes, AzerothCommuneDB.trainers, ns.recettesReserve, ns.recettesReserveLot }
+  local g = gardee
+  if not (g and g.sous[1] == sous[1] and g.sous[2] == sous[2] and g.sous[3] == sous[3] and g.sous[4] == sous[4]) then
+    local d, lot = fusionnerBase()
+    g = { d = d, lot = lot, sous = sous }
+    gardee = g
+  end
+  return g.d, g.lot
 end
 
 -- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes), d'après la réserve (Fabrikao, source
@@ -322,6 +339,7 @@ local function scanCraft(c) -- la fenêtre « Craft » de vanilla (Enchantement)
       known[key] = kind
     end
   end
+  ns.baseChangee()
   return saveProfession(c, prof, rank, max, known)
 end
 
@@ -426,6 +444,7 @@ local function scanTrainer()
   info.tradeskill = IsTradeskillTrainer and IsTradeskillTrainer() or nil
   AzerothCommuneDB.trainers[id] = info
   ns.noterLot("maîtres de métier")
+  ns.baseChangee() -- ses services passent devant la réserve (appliquerMaitres)
   ecartsMaitre(id, info)
 end
 

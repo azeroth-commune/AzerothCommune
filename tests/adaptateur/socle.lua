@@ -8,7 +8,8 @@
 -- charge le socle comme le jeu (les fichiers de sa TOC, dans l'ordre, avec son espace de noms privé), sans ses gros fichiers
 -- générés (VendorData, RecettesReserve, QuetesReserve, CatalogueObjets ; AC.charger("RecettesReserve") en charge un), et pose
 -- les bouchons de l'API WoW qui manquent (ceux que l'add-on a posés avant restent : UnitGUID, UnitName, UnitLevel,
--- UnitFactionGroup font le personnage connecté, AC.moi()). Le socle part vide, comme après son ADDON_LOADED.
+-- UnitFactionGroup font le personnage connecté, AC.moi() ; C_AuctionHouse, SendMail et GetSendMailItem* font taire les sondes
+-- « achat HV » et « lettre envoyée »). Le socle part vide, comme après son ADDON_LOADED.
 -- Simulateur : tools/sim.sh test <AddOn> l'ajoute au bout de la TOC du socle, dans une racine temporaire (il reçoit alors
 -- l'espace de noms privé du socle) ; le global AzerothCommuneTest le porte, et chaque test de l'add-on commence par
 -- AzerothCommuneTest.remettre() et finit par AzerothCommuneTest.verifier().
@@ -33,6 +34,8 @@
 --   au simulateur ; cache des questions et objets de la session vidés, sacs du jeu rendus.
 -- AC.verifier() : la base des recettes et la base des quêtes sont rendues en vraies tables, en lecture seule par contrat ;
 --   l'adapter photographie ce qu'elles rendent et lève une erreur si un add-on l'a modifié depuis (puis oublie les photos).
+-- AC.signaler(question) : un relevé simulé qui change les réponses de la question (« Metiers », « Cours », « EtatHV ») : le
+--   cache des questions vidé, puis les fonctions posées par AzerothCommune.QuandChange rappelées, comme au relevé du socle.
 -- AC.moi() : le GUID du personnage connecté. AC.ns : l'espace de noms privé du socle (pour ses propres tests seulement).
 -- AC.evenement(nom, …) : luajit, avec le bouchon CreateFrame de l'adapter : un événement du jeu, à chaque cadre du socle.
 local _, nsJeu = ...
@@ -69,6 +72,13 @@ if not JEU then
   Enum.BagIndex = Enum.BagIndex or { Backpack = 0 }
   C_Container.GetContainerNumSlots = C_Container.GetContainerNumSlots or function() return 0 end
   C_Container.GetContainerItemInfo = C_Container.GetContainerItemInfo or noop
+  -- Les appels que crochètent les achats de l'HV et les lettres envoyées (Achats.lua, Lettres.lua) : sans eux, leurs sondes
+  -- prévenaient à chaque chargement.
+  defaut("C_AuctionHouse", {})
+  for _, nom in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PlaceBid" }) do
+    C_AuctionHouse[nom] = C_AuctionHouse[nom] or noop
+  end
+  defaut("SendMail", noop); defaut("GetSendMailItem", noop); defaut("GetSendMailItemLink", noop)
 
   local SAUTES = { VendorData = true, RecettesReserve = true, QuetesReserve = true, CatalogueObjets = true }
   local toc = assert(io.open("AzerothCommune/AzerothCommune.toc"), "adapter du socle : lancer depuis le dossier des add-ons")
@@ -81,6 +91,9 @@ end
 local lib = AzerothCommune
 local AC = { ns = ns }
 function AC.moi() return UnitGUID("player") end
+function AC.signaler(question)
+  ns.signalerReleve(assert(ns.signalDe[question], "AC.signaler : pas de rappel pour cette question : " .. tostring(question)))
+end
 
 local function copie(v)
   if type(v) ~= "table" then return v end
@@ -134,7 +147,8 @@ local function rendreSacs()
 end
 
 -- Photos des bases rendues : [ligne] = { base, cle, copie } ; [base gardée par le socle] = { base, lignes = { [clé] = ligne } }.
--- La base des recettes est refaite à chaque question (seules ses lignes sont au socle) ; celle des quêtes est gardée entière.
+-- Le socle garde les deux bases entières (celle des recettes jusqu'au prochain relevé qui la change) : une ligne ajoutée,
+-- remplacée ou retirée se voit aussi.
 local photos, hauts = {}, {}
 local function photographier(nom, d, entiere)
   if type(d) ~= "table" then return d end
@@ -149,7 +163,7 @@ local function photographier(nom, d, entiere)
   return d
 end
 local baseDesRecettes, baseDesQuetes = lib.BaseDesRecettes, lib.BaseDesQuetes
-function lib.BaseDesRecettes() return photographier("base des recettes", baseDesRecettes()) end
+function lib.BaseDesRecettes() return photographier("base des recettes", baseDesRecettes(), true) end
 function lib.BaseDesQuetes() return photographier("base des quêtes", baseDesQuetes(), true) end
 
 function AC.verifier()

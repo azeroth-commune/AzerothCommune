@@ -2290,6 +2290,9 @@ do (function()
   AC.evenement("SKILL_LINES_CHANGED") -- un gain de compétence : la fiche relue, signalée
   assert(lib.Metiers().Minage.rang == 160 and rappels[1] == "Metiers", "gain relu : le meilleur des deux, rappel")
   assert(lib.QuandChange("Inventaire", noop) == nil, "pas de rappel pour cette question : nil")
+  -- L'adapter simule le relevé pour les tests d'un add-on (AC.signaler) : les mêmes rappels.
+  AC.signaler("Metiers")
+  assert(#rappels == 2 and rappels[2] == "Metiers" and not pcall(AC.signaler, "Inventaire"), "AC.signaler : les rappels de QuandChange")
   C_TradeSkillUI = nil
   -- Remplis : d'autres personnages, et qui sait fabriquer (le connecté d'abord, puis par nom).
   AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" }, [ALT2] = { nom = "Alice Dupont" } }, metiers = {
@@ -2440,6 +2443,11 @@ do (function()
     recettes = { [2662] = { profession = "Forge", name = "Cuirasse en cuivre", output = 2852, reagents = {} } } }
   assert(lib.TrouverObjet("barre DE fer") == 3575 and lib.TrouverObjet("cuirasse en cuivre") == 2852
     and lib.TrouverObjet(lien(42)) == 42 and lib.TrouverObjet("rien") == nil, "nom, recette, lien")
+  lib.Objet(8889) -- inconnu : demandé au serveur, qui l'envoie
+  client[8889] = { "Graine de pierre", lien(8889), 1 }
+  AC.evenement("ITEM_DATA_LOAD_RESULT", 8889, true)
+  client[8889] = nil
+  assert(lib.TrouverObjet("graine de PIERRE") == 8889, "un nom arrivé du serveur pendant la session (#129)")
   local t = lib.ChercherObjets("barre")
   assert(#t == 2 and t[1].id == 3575 and lib.ChercherObjets("cuirasse")[1].fabricable, "chercher : objets et recettes")
   AC.remplir{ objets = { [4000] = { nom = "Barre de mithril" } } }
@@ -2458,6 +2466,11 @@ do (function()
   local ok, err = pcall(AC.verifier)
   assert(not ok and err:find("base des recettes, 3308 modifiée", 1, true) and err:find("base des quêtes, 953 ajoutée", 1, true), tostring(err))
   assert(pcall(AC.verifier), "signalé une fois")
+  -- Gardée jusqu'au prochain relevé qui la change (#129) : la même table ; la question souscrit aussi aux maîtres de métier.
+  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = {} } } }
+  AzerothCommuneDB.souscriptions = {}
+  base = lib.BaseDesRecettes()
+  assert(lib.BaseDesRecettes() == base and ns.souscrit("maîtres de métier"), "la même table ; souscrit aux maîtres de métier")
   AC.remplir{}
   assert(lib.BaseDesRecettes() == nil and lib.BaseDesQuetes() == nil, "rien de relevé, sans réserve : nil")
   dire("bases des recettes et des quêtes, lecture seule")
@@ -2465,7 +2478,8 @@ do (function()
   -- Maîtres d'un métier, avec ce qu'ils enseignent : remplis, puis un maître relevé en jeu (fenêtre de maître simulée).
   AC.remplir{ maitres = { Forge = { { pnj = 5, nom = "Forgeron", carte = 1429, x = 41.8, y = 67, faction = "Alliance",
     services = { { nom = "Forge de compagnon", competence = 50, prix = 450, niveau = 10 },
-      { nom = "Cuirasse en cuivre", competence = 10, prix = 100, objet = 2852 } } }, { pnj = 7, nom = "Grak" } } } }
+      { nom = "Cuirasse en cuivre", competence = 10, prix = 100, objet = 2852 } } }, { pnj = 7, nom = "Grak" } } },
+    recettes = { [2662] = { profession = "Forge", name = "Cuirasse en cuivre", output = 2852, reagents = {} } } }
   local f = lib.MaitresDuMetier("Forge")
   assert(#f == 2 and f[1].pnj == 5 and f[1].faction == "Alliance" and f[1].carte == 1429 and #f[1].services == 2
     and f[1].services[1].prix == 450 and f[1].services[1].competence == 50 and f[1].services[2].objet == 2852
@@ -2477,7 +2491,10 @@ do (function()
   GetTrainerServiceSkillReq = function() return "Forge", 125 end
   GetTrainerServiceCost = function() return 10000 end
   GetTrainerServiceLevelReq = function() return 20 end
+  local avant = lib.BaseDesRecettes()
+  assert(avant[2662].prix_maitre == 100 and avant[2662].level == 10, "la base des recettes : le prix et la compétence du maître")
   AC.evenement("TRAINER_SHOW")
+  assert(lib.BaseDesRecettes() ~= avant and lib.BaseDesRecettes()[2662].prix_maitre == 100, "un maître relevé : la base refaite")
   local grak = lib.MaitresDuMetier("Forge")[2]
   assert(grak.pnj == 7 and grak.services[1].nom == "Forge d'expert" and grak.services[1].competence == 125
     and grak.services[1].prix == 10000 and grak.services[1].niveau == 20, "un maître relevé : ce qu'il enseigne")

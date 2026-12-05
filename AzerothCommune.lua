@@ -42,14 +42,17 @@
 --                                 défaut du cache du jeu ; un objet sans lien est demandé au serveur et retenu pour la session ;
 --                                 nil quand rien n'en connaît le nom (Interface.lua).
 --   AC.NomObjet(id)            -> le lien de l'objet, à défaut son nom, à défaut « objet <id> » (d'après AC.Objet ; Interface.lua).
---   AC.TrouverObjet(texte)     -> l'ID d'après un lien, un ID ou le nom exact d'un objet (sans casse : relevé, puis catalogue),
---                                 à défaut le nom d'une recette (son produit) ; nil sinon (Interface.lua).
+--   AC.TrouverObjet(texte)     -> l'ID d'après un lien, un ID ou le nom exact d'un objet (sans casse : relevé, catalogue, ou
+--                                 arrivé du serveur pendant la session), à défaut le nom d'une recette (son produit) ; nil sinon
+--                                 (Interface.lua).
 --   AC.ChercherObjets(texte, max) -> { { id, name, fabricable }, … } : les objets dont le nom contient texte (2 lettres au
 --                                 moins, 8 par défaut), parmi les objets (relevés, puis le catalogue extrait du client) et ceux que
 --                                 fabrique la base des recettes ; fabricables d'abord, puis ceux qui commencent par texte
 --                                 (Interface.lua).
---   AC.BaseDesRecettes()       -> { [clé] = recette } (forme : « base des recettes », plus bas) ; nil vide. Les noms des objets
---                                 des recettes vues sont demandés au serveur s'ils manquent (Questions.lua).
+--   AC.BaseDesRecettes()       -> { [clé] = recette } (forme : « base des recettes », plus bas) ; nil vide. La même table tant
+--                                 qu'aucun relevé ne la change (fenêtre de métier, maître) ; souscrit aussi aux maîtres de
+--                                 métier, d'où vient prix_maitre. Les noms des objets des recettes vues sont demandés au serveur
+--                                 s'ils manquent (Questions.lua).
 --   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Questions.lua).
 --   AC.MaitresDuMetier(métier) -> maîtres, lot : { { pnj, nom, carte, x, y, faction, services = { { nom, competence, prix,
 --                                 objet, niveau }, … } }, … } : les maîtres de la réserve (Fabrikao) ; services : ce que chacun,
@@ -538,7 +541,8 @@ local TYPES_DE = {
   QuiSaitFabriquer = { "recettes connues" }, Cours = { "cours de l'HV" }, EtatHV = { "cours de l'HV" },
   PrixAchat = { "cours de l'HV", "marchands" }, Depot = { "cours de l'HV", "objets" }, Objet = { "objets" },
   TrouverObjet = { "objets", "base des recettes" }, ChercherObjets = { "objets", "base des recettes" },
-  BaseDesRecettes = { "base des recettes" }, BaseDesQuetes = { "base des quêtes" }, MaitresDuMetier = { "maîtres de métier" },
+  BaseDesRecettes = { "base des recettes", "maîtres de métier" }, BaseDesQuetes = { "base des quêtes" },
+  MaitresDuMetier = { "maîtres de métier" },
 }
 local souscrites = {}
 function ns.poser(question)
