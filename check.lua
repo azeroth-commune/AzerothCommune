@@ -3,6 +3,10 @@
 -- Capture.lua, Regroupement.lua), puis la base (Base.lua, Commerce.lua, Souscriptions.lua : l'ex-GameData).
 -- Avec des dossiers en arguments (luajit AzerothCommune/check.lua Handshake Negoce BeAGoodPal/BeAGoodPal …), vérifie aussi
 -- que leurs fichiers chargés n'appellent plus LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
+-- Les questions (#128) sont vérifiées à la fin, par l'adapter de test, dans un interpréteur remis aux globaux d'ici.
+-- ponytail: un global et pas une locale : le fichier a atteint ses 200 locales.
+GLOBAUX_DU_CHECK = {}
+for k, v in pairs(_G) do GLOBAUX_DU_CHECK[k] = v end
 
 -- Les fichiers .lua que charge la TOC d'un add-on (dossier/dossier.toc, la règle du jeu).
 -- ponytail: lignes de la TOC seulement ; un .lua inclus par un .xml n'est pas vu (aucun de nos add-ons n'en a).
@@ -2223,3 +2227,318 @@ do
   assert(lib.RelancerSondes()["lettre envoyée"].etat == "vert", "verte une fois l'appel revenu")
   print("Azeroth Commune : lettres envoyées OK")
 end
+
+---------------------------------------------------------------------------------------------------
+-- Les questions (#128, ADR 0005 de l'atelier), par l'interface. L'adapter de test (tests/adaptateur/socle.lua) charge le socle
+-- dans un interpréteur remis aux globaux du début de ce fichier ; chaque test remplit le socle (AC.remplir, en forme des
+-- réponses) ou simule un relevé (AC.evenement, avec le jeu en bouchons), puis pose les questions.
+do (function()
+  local GLOBAUX = GLOBAUX_DU_CHECK
+  for k in pairs(_G) do if GLOBAUX[k] == nil then _G[k] = nil end end
+  for k, v in pairs(GLOBAUX) do _G[k] = v end
+  local noop = function() end
+  -- Le jeu, en bouchons, posés avant l'adapter (il garde ceux-là) : ce que lisent les relevés simulés.
+  local horloge = 100
+  GetTime = function() return horloge end
+  local MOI, ALT, ALT2, AILLEURS = "Player-6942-0000BE1E", "Player-6942-00000A17", "Player-6942-00000A18", "Player-7000-00000A19"
+  local PNJ -- le GUID de la fenêtre de PNJ ouverte
+  local function guidDe(u) if u == "player" then return MOI elseif u == "npc" then return PNJ end end
+  UnitGUID = guidDe
+  strsplit = function(sep, x) local t = {} for v in (x .. sep):gmatch("(.-)" .. sep) do t[#t + 1] = v end return unpack(t) end
+  local function lien(id) return ("|cffffffff|Hitem:%d::::::::|h[objet]|h|r"):format(id) end
+  local sac = {} -- le sac à dos du jeu : { { itemID, stackCount, hyperlink }, … }
+  Enum = { BagIndex = { Backpack = 0 } }
+  C_Container = { GetContainerNumSlots = function(b) return b == 0 and #sac or 0 end,
+    GetContainerItemInfo = function(b, i) return b == 0 and sac[i] or nil end }
+  local metiersDuJeu = { { "Minage", 140, 225 }, { "Couture", 60, 75 } }
+  GetProfessions = function() return 1, 2 end
+  GetProfessionInfo = function(i) local m = metiersDuJeu[i] return m[1], nil, m[2], m[3] end
+  C_SkillInfo = { GetNumSkillLines = function() return 0 end }
+  local client, demandes = {}, {} -- le cache d'objets du jeu : [id] = { nom, lien, prix de revente } ; les demandes au serveur
+  C_Item = { GetItemInfo = function(id) local o = client[id] if o then return o[1], o[2], 1, 1, 1, nil, nil, 20, nil, nil, o[3] end end,
+    RequestLoadItemDataByID = function(id) demandes[#demandes + 1] = id end }
+  C_AuctionHouse = { StartCommoditiesPurchase = noop, ConfirmCommoditiesPurchase = noop, PlaceBid = noop }
+  local jointes = {} -- la lettre en cours : { { objet, quantité }, … }
+  SendMail = noop
+  GetSendMailItem = function(i) local j = jointes[i] if j then return "x", j[1], "t", j[2], 1 end end
+  GetSendMailItemLink = function(i) local j = jointes[i] if j then return lien(j[1]) end end
+  print = function() end -- les messages du socle (« hôtel des ventes lu ») ; rendu à la fin
+  local AC = dofile("AzerothCommune/tests/adaptateur/socle.lua")
+  local lib, ns = AzerothCommune, AC.ns
+  local function dire(m) GLOBAUX.print("Azeroth Commune : " .. m .. " OK") end
+
+  -- L'adapter : le socle chargé, jamais dans la TOC ni dans le zip.
+  assert(type(lib.Inventaire) == "function" and AC.moi() == MOI, "le socle chargé par l'adapter, le connecté du jeu")
+  assert(not io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):find("tests", 1, true), "l'adapter n'est pas dans la TOC")
+  assert(io.open("AzerothCommune/.pkgmeta"):read("*a"):find("\n  - tests\n", 1, true), "tests/ n'est pas dans le zip")
+
+  -- Souscription implicite, avant la connexion : la question souscrit à ses types, aucun relevé ne part (celui de la connexion suit).
+  AC.remplir{}
+  AzerothCommuneDB.souscriptions = {} -- une installation neuve : aucune souscription
+  assert(lib.Metiers() == nil and ns.souscrit("métiers et compétences") and ns.souscrit("recettes connues")
+    and not ns.souscrit("inventaires"), "souscrit à ses types, et seulement eux ; avant la connexion, rien de relevé")
+  -- Après la connexion, la toute première souscription d'un type lance aussitôt les relevés sans contexte.
+  AC.evenement("PLAYER_LOGIN")
+  AC.remplir{}
+  AzerothCommuneDB.souscriptions = {}
+  local m = lib.Metiers()
+  assert(m and m.Minage.rang == 140 and m.Couture.max == 75, "toute première souscription : les métiers relevés aussitôt")
+  -- Une souscription en cours : renouvelée au premier appel de la session, une seule fois.
+  AC.remplir{}
+  local vieille = time() - 10 * 24 * 3600
+  AzerothCommuneDB.souscriptions.inventaires = vieille
+  lib.Inventaire()
+  assert(AzerothCommuneDB.souscriptions.inventaires > vieille, "date renouvelée à la première question de la session")
+  AzerothCommuneDB.souscriptions.inventaires = vieille
+  lib.Inventaire()
+  assert(AzerothCommuneDB.souscriptions.inventaires == vieille, "au plus une fois par session et par type")
+  dire("souscription implicite, relevé aussitôt")
+
+  -- Inventaire : par objet et par lieu, rempli en forme de réponse ; nil pour un personnage jamais relevé.
+  AC.remplir{ inventaires = {
+    [MOI] = { [3575] = { sacs = 20, banque = 5 }, [2589] = { courrier = 2, equipe = 1 } },
+    [ALT] = { [2772] = { sacs = 3, courrier = 4 } } } }
+  local inv = lib.Inventaire()
+  assert(inv[3575].sacs == 20 and inv[3575].banque == 5 and inv[3575].courrier == 0 and inv[3575].equipe == 0, "sacs et banque")
+  assert(inv[2589].courrier == 2 and inv[2589].equipe == 1 and inv[2589].sacs == 0, "courrier et équipé, des nombres")
+  assert(lib.Inventaire(MOI)[3575].sacs == 20 and lib.Inventaire(ALT)[2772].courrier == 4, "par GUID, un autre personnage")
+  assert(lib.Inventaire(ALT2) == nil, "jamais relevé : nil")
+  -- Les sacs du connecté : ceux de l'instant, pas ceux du dernier relevé.
+  AC.remettre()
+  sac = { { itemID = 2772, stackCount = 5, hyperlink = lien(2772) } }
+  AC.evenement("PLAYER_LOGIN") -- le relevé de la connexion (sacs : 5 minerais)
+  sac[1].stackCount, sac[2] = 12, { itemID = 3575, stackCount = 1, hyperlink = lien(3575) }
+  inv = lib.Inventaire()
+  assert(inv[2772].sacs == 12 and inv[3575].sacs == 1, "sacs du connecté lus à l'instant")
+  -- Le courrier, complété des achats à l'HV (Achats.lua) et des lettres envoyées à mes personnages (Lettres.lua).
+  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" } },
+    inventaires = { [MOI] = { [2772] = { courrier = 1 } }, [ALT] = {} } }
+  C_AuctionHouse.StartCommoditiesPurchase(2772, 10)
+  AC.evenement("COMMODITY_PRICE_UPDATED", 50, 500)
+  C_AuctionHouse.ConfirmCommoditiesPurchase(2772, 10)
+  AC.evenement("COMMODITY_PURCHASE_SUCCEEDED")
+  assert(lib.Inventaire()[2772].courrier == 11, "achat à l'HV : au courrier tout de suite")
+  jointes = { { 3575, 20 } }
+  SendMail("durgan", "Pour le projet", "")
+  AC.evenement("MAIL_SEND_SUCCESS")
+  assert(lib.Inventaire(ALT)[3575].courrier == 20, "lettre envoyée à mon personnage : à son courrier")
+  dire("inventaire")
+
+  -- Métiers : les deux relevés fusionnés (le meilleur rang, le plus grand plafond) ; connues sans difficulté, nil sans recette
+  -- relevée. Relevés simulés : la fiche (connexion) puis la fenêtre du métier.
+  AC.remettre()
+  AC.evenement("PLAYER_LOGIN")
+  C_TradeSkillUI = {
+    GetBaseProfessionInfo = function() return { professionName = "Minage", skillLevel = 150, maxSkillLevel = 225 } end,
+    GetAllRecipeIDs = function() return { 3307, 3308 } end,
+    GetRecipeInfo = function(id) return { name = "Recette " .. id, learned = id == 3307, relativeDifficulty = 2 } end,
+    GetRecipeSchematic = function(id) return { outputItemID = id + 268, quantityMin = 1, quantityMax = 1,
+      reagentSlotSchematics = { { reagents = { { itemID = 2772 } }, quantityRequired = 1 } } } end,
+  }
+  AC.evenement("TRADE_SKILL_LIST_UPDATE")
+  m = lib.Metiers()
+  assert(m.Minage.rang == 150 and m.Minage.max == 225, "fenêtre (150) meilleure que la fiche (140) : 150")
+  assert(m.Minage.connues[3307] == true and m.Minage.connues[3308] == nil, "connues : true, plus de difficulté")
+  assert(m.Couture.rang == 60 and m.Couture.connues == nil, "métier sans recette relevée : connues nil")
+  local rappels = {}
+  assert(lib.QuandChange("Metiers", function(q) rappels[#rappels + 1] = q end), "QuandChange : la question nommée")
+  metiersDuJeu[1][2] = 160
+  AC.evenement("SKILL_LINES_CHANGED") -- un gain de compétence : la fiche relue, signalée
+  assert(lib.Metiers().Minage.rang == 160 and rappels[1] == "Metiers", "gain relu : le meilleur des deux, rappel")
+  assert(lib.QuandChange("Inventaire", noop) == nil, "pas de rappel pour cette question : nil")
+  C_TradeSkillUI = nil
+  -- Remplis : d'autres personnages, et qui sait fabriquer (le connecté d'abord, puis par nom).
+  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" }, [ALT2] = { nom = "Alice Dupont" } }, metiers = {
+    [ALT] = { Forge = { rang = 50, max = 75, connues = { [2662] = true } } },
+    [ALT2] = { Forge = { rang = 10, max = 75, connues = { [2662] = true } } },
+    [MOI] = { Forge = { rang = 1, max = 75, connues = { [2662] = true } }, Minage = { rang = 30, max = 75 } } } }
+  local qui = lib.QuiSaitFabriquer(2662)
+  assert(#qui == 3 and qui[1] == MOI and qui[2] == ALT2 and qui[3] == ALT, "le connecté d'abord, puis par nom")
+  assert(#lib.QuiSaitFabriquer(9999) == 0, "personne : {}")
+  assert(lib.Metiers(ALT).Forge.rang == 50 and lib.Metiers(ALT).Forge.connues[2662] and lib.Metiers(MOI).Minage.connues == nil
+    and lib.Metiers(AILLEURS) == nil, "métiers d'un autre ; jamais relevé : nil")
+  dire("métiers, qui sait fabriquer, QuandChange")
+
+  -- Cours et état de l'HV : le scan du socle (un objet absent : plus en vente) ; la ligne en mots du langage commun.
+  local TIERS = { { price = 300, qty = 10 }, { price = 310, qty = 30 } }
+  AC.remplir{ cours = { [3575] = { min = 300, qty = 40, tiers = TIERS, auctions = 4 } }, scan = "05/12 10:00" }
+  local l = lib.Cours(3575)
+  assert(l.min == 300 and l.qty == 40 and l.tiers[2].price == 310 and l.auctions == nil and l.sources == nil, "min, qty, tiers")
+  assert(lib.Cours(2772).qty == 0 and lib.Cours(2772).min == nil, "absent du scan : plus en vente")
+  local etat = lib.EtatHV()
+  assert(etat.scan == "05/12 10:00" and etat.fournisseur == nil, "date du scan, pas de fournisseur")
+  -- Le cache d'une image : la même ligne dans l'image ; relue à l'image suivante ; vidée par un relevé, même dans l'image.
+  assert(lib.Cours(3575) == l, "même image : la même ligne")
+  horloge = horloge + 1
+  local l2 = lib.Cours(3575)
+  assert(l2 ~= l and l2.min == 300, "image suivante : relue")
+  local enVente = { { 3575, 5, 1250 } } -- { objet, quantité, prix de la pile }
+  C_AuctionHouse.GetNumReplicateItems = function() return #enVente end
+  C_AuctionHouse.GetReplicateItemInfo = function(i)
+    local a = enVente[i + 1]
+    return nil, nil, a[2], nil, nil, nil, nil, nil, nil, a[3], nil, nil, nil, nil, nil, nil, a[1]
+  end
+  local cours = {}
+  assert(lib.QuandChange("Cours", function(q) cours[#cours + 1] = q end))
+  AC.evenement("AUCTION_HOUSE_SHOW")
+  AC.evenement("REPLICATE_ITEM_LIST_UPDATE") -- le scan de l'HV lu, dans la même image
+  AC.evenement("AUCTION_HOUSE_CLOSED")
+  local l3 = lib.Cours(3575)
+  assert(l3 ~= l2 and l3.min == 250 and l3.qty == 5 and cours[1] == "Cours", "scan lu : cache vidé, nouvelle ligne, rappel")
+  assert(lib.EtatHV().scan ~= "05/12 10:00", "état : le nouveau scan")
+  -- Sans scan du socle : un fournisseur (Auctionator), sans paliers ; le cache le garde le temps d'une image.
+  AC.remplir{}
+  local prix = { [2772] = 95 }
+  Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return prix[id] end,
+    GetAuctionAgeByItemID = function() return 0 end } } }
+  local a = lib.Cours(2772)
+  assert(a.min == 95 and a.tiers == nil and lib.EtatHV().fournisseur == "Auctionator" and lib.EtatHV().scan == nil, "fournisseur")
+  prix[2772] = 80
+  assert(lib.Cours(2772) == a and a.min == 95, "même image : la ligne gardée, mille prix sans saccade")
+  horloge = horloge + 1
+  assert(lib.Cours(2772).min == 80, "image suivante : relue")
+  prix[2772] = 70
+  AC.remplir{}
+  assert(lib.Cours(2772).min == 70, "remplir vide le cache")
+  Auctionator = nil
+  AC.remplir{}
+  assert(lib.Cours(2772) == nil and lib.EtatHV().scan == nil and lib.EtatHV().fournisseur == nil, "rien : nil")
+  dire("cours, état de l'HV, cache d'une image")
+
+  -- Prix d'achat sans tables : marchands et HV du socle ; les prix des marchands gardés le temps d'une image, vidés quand un
+  -- marchand est vu. L'ancienne forme (lib:PrixAchat(id, qty, hv, marchands)) reste.
+  AC.remplir{ marchands = { [2880] = 100 }, cours = {
+    [2880] = { min = 90, qty = 50, tiers = { { price = 90, qty = 50 } } },
+    [2772] = { min = 100, qty = 5, tiers = { { price = 100, qty = 5 } } } } }
+  local c, src, partiel = lib.PrixAchat(2880, 2)
+  assert(c == 180 and src == "HV" and partiel == false, "HV moins chère : palier par palier")
+  c, src, partiel = lib.PrixAchat(2772, 8)
+  assert(c == 800 and src == "HV" and partiel == true, "pas assez à l'HV : le reste au dernier palier, partiel")
+  assert(lib.PrixAchat(4242, 1) == nil, "ni marchand ni HV : nil")
+  PNJ = "Creature-0-0-0-0-4242-0"
+  GetMerchantNumItems = function() return 1 end
+  GetMerchantItemID = function() return 2880 end
+  C_MerchantFrame = { GetItemInfo = function() return { name = "Fil", price = 40, stackCount = 1, numAvailable = -1 } end }
+  C_Map = { GetBestMapForUnit = noop }
+  GetZoneText, GetSubZoneText = function() return "Hurlevent" end, function() return "" end
+  AC.evenement("MERCHANT_SHOW") -- un marchand vu, dans la même image
+  c, src = lib.PrixAchat(2880, 2)
+  assert(c == 80 and src == "marchand", "marchand vu : les prix des marchands relus, même image")
+  c, src = lib:PrixAchat(2880, 2, { [2880] = { min = 10 } }, {})
+  assert(c == 20 and src == "HV", "l'ancienne forme, par « : », avec ses tables")
+  dire("prix d'achat")
+
+  -- Dépôt : prix de revente × taux pour 8 h × facteur de durée × quantité, minimum respecté ; mesuré à l'HV (relevé simulé).
+  AC.remplir{ objets = { [2589] = { nom = "Étoffe de lin", prixRevente = 25 } } }
+  assert(lib.Depot(2589, 10, 8) == 50 and lib.Depot(2589, 10) == 50, "8 h, avant mesure : 20 % du prix de revente")
+  assert(lib.Depot(2589, 10, 24) == 150 and lib.Depot(2589, 10, 2) == 25, "24 h : trois fois 8 h ; 2 h : la moitié")
+  assert(lib.Depot(424242, 3, 8) == 1 and lib.Depot(2589, 10, 12) == nil, "sans prix de revente : le minimum ; 12 h : nil")
+  ns.VENDOR_DB = { [2589] = { 10, 1, "1", 25 } } -- l'objet que le socle mesure (revente 25)
+  C_AuctionHouse.CalculateCommodityDeposit = function(_, duree, n) assert(duree == 2, "mesuré pour 8 h") return n == 1 and 100 or n * 25 * 0.15 end
+  AC.evenement("AUCTION_HOUSE_SHOW")
+  AC.evenement("AUCTION_HOUSE_CLOSED")
+  assert(lib.Depot(2589, 10, 8) == 100, "minimum mesuré : 1 pa")
+  assert(lib.Depot(2589, 100, 8) == 375 and lib.Depot(2589, 100, 24) == 1125, "taux mesuré (15 % pour 8 h), 24 h : 45 %")
+  dire("dépôt à 8 h et à 24 h")
+
+  -- Personnages : le connecté lu dans le jeu, les autres d'après leur fiche ; MonPersonnage (la règle des lettres).
+  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde", niveau = 42, faction = "Horde" },
+    [ALT2] = { nom = "Alice Dupont", niveau = 12, faction = "Alliance" }, [AILLEURS] = { nom = "Homonyme Lointain" } } }
+  local p = lib.Personnage()
+  assert(p.guid == MOI and p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "le connecté")
+  p = lib.Personnage(ALT)
+  assert(p.nom == "Durgan Bourselourde" and p.niveau == 42 and p.faction == "Horde", "un autre : sa fiche")
+  assert(lib.Personnage("Player-6942-0000DEAD") == nil, "inconnu : nil")
+  local tous = lib.Personnages()
+  assert(#tous == 4 and tous[1].guid == MOI and tous[2].guid == ALT2 and tous[3].guid == ALT, "le connecté d'abord, puis par nom")
+  for _, nom in ipairs({ "durgan", "Durgan Bourselourde", "DURGAN-Forgefer", " Durgan " }) do
+    assert(lib.MonPersonnage(nom) == ALT, "désigne mon personnage : « " .. nom .. " »")
+  end
+  assert(lib.MonPersonnage("Durgan Autrenom") == nil and lib.MonPersonnage("Homonyme") == nil and lib.MonPersonnage(nil) == nil,
+    "un autre nom de famille, un autre royaume, rien : nil")
+  AC.remplir{}
+  AC.evenement("PLAYER_LOGIN") -- la fiche du connecté, écrite à sa connexion
+  UnitGUID = function(u) if u == "player" then return ALT end end -- plus tard, connecté sur un autre de mes personnages
+  p = lib.Personnage(MOI)
+  assert(p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "fiche écrite à la connexion")
+  UnitGUID = guidDe
+  dire("personnage, personnages, MonPersonnage")
+
+  -- Objet : du relevé, à défaut du catalogue, à défaut du cache du jeu ; inconnu : demandé au serveur, retenu pour la session.
+  AC.remplir{ objets = { [3575] = { nom = "Barre de fer", lien = lien(3575), prixRevente = 100 } } }
+  local o = lib.Objet(3575)
+  assert(o.nom == "Barre de fer" and o.lien == lien(3575) and o.prixRevente == 100, "l'objet relevé")
+  o.nom = "touché"
+  assert(lib.Objet(3575).nom == "Barre de fer" and lib.NomObjet(3575) == lien(3575), "une copie ; NomObjet sans tables")
+  AC.remplir{}
+  ns.catalogueObjets = { [2590] = { name = "Étoffe de laine", quality = 1 } }
+  client[2590] = { "Wool Cloth", lien(2590), 33 }
+  o = lib.Objet(2590)
+  assert(o.nom == "Étoffe de laine" and o.lien == lien(2590) and o.prixRevente == 33, "nom du catalogue, lien et prix du jeu")
+  demandes = {}
+  assert(lib.Objet(7777) == nil and lib.Objet(7777) == nil and #demandes == 1 and demandes[1] == 7777, "inconnu : demandé une fois")
+  client[7777] = { "Épice", lien(7777), 5 }
+  AC.evenement("ITEM_DATA_LOAD_RESULT", 7777, true)
+  client[7777] = nil -- le cache du jeu l'oublie
+  o = lib.Objet(7777)
+  assert(o and o.nom == "Épice" and o.prixRevente == 5 and lib.NomObjet(424243) == "objet 424243", "retenu pour la session")
+  -- La demande des noms des objets des recettes vues passe dans le socle : une fois par recette et par session.
+  demandes = {}
+  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = { { id = 2776, qty = 1 } } } },
+    objets = { [3577] = { nom = "Barre d'or", lien = lien(3577) } } }
+  assert(lib.BaseDesRecettes()[3308].output == 3577 and #demandes == 1 and demandes[1] == 2776, "le composant sans nom : demandé")
+  lib.BaseDesRecettes()
+  assert(#demandes == 1, "une fois par session")
+  dire("objet, noms des objets des recettes vues")
+
+  -- Trouver et chercher un objet sans tables : les objets et la base des recettes du socle.
+  AC.remplir{ objets = { [3575] = { nom = "Barre de fer" }, [3576] = { nom = "Barre d'étain" } },
+    recettes = { [2662] = { profession = "Forge", name = "Cuirasse en cuivre", output = 2852, reagents = {} } } }
+  assert(lib.TrouverObjet("barre DE fer") == 3575 and lib.TrouverObjet("cuirasse en cuivre") == 2852
+    and lib.TrouverObjet(lien(42)) == 42 and lib.TrouverObjet("rien") == nil, "nom, recette, lien")
+  local t = lib.ChercherObjets("barre")
+  assert(#t == 2 and t[1].id == 3575 and lib.ChercherObjets("cuirasse")[1].fabricable, "chercher : objets et recettes")
+  AC.remplir{ objets = { [4000] = { nom = "Barre de mithril" } } }
+  assert(#lib.ChercherObjets("barre") == 1, "remplir refait l'index de la recherche")
+  dire("trouver et chercher un objet")
+
+  -- Les deux bases rendues entières, en lecture seule par contrat : l'adapter signale toute modification.
+  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = {} } },
+    quetes = { [952] = { nom = "Bosquet des Anciens", zone = 148, prerequis_un = { 940 } } } }
+  local base, quetes = lib.BaseDesRecettes(), lib.BaseDesQuetes()
+  assert(base[3308].name == "Fondre l'or" and quetes[952].zone == 148, "les bases remplies")
+  assert(pcall(AC.verifier), "rien de modifié : rien à dire")
+  base, quetes = lib.BaseDesRecettes(), lib.BaseDesQuetes()
+  base[3308].name = "touché"
+  quetes[953] = { nom = "ajoutée" }
+  local ok, err = pcall(AC.verifier)
+  assert(not ok and err:find("base des recettes, 3308 modifiée", 1, true) and err:find("base des quêtes, 953 ajoutée", 1, true), tostring(err))
+  assert(pcall(AC.verifier), "signalé une fois")
+  AC.remplir{}
+  assert(lib.BaseDesRecettes() == nil and lib.BaseDesQuetes() == nil, "rien de relevé, sans réserve : nil")
+  dire("bases des recettes et des quêtes, lecture seule")
+
+  -- Maîtres d'un métier, avec ce qu'ils enseignent : remplis, puis un maître relevé en jeu (fenêtre de maître simulée).
+  AC.remplir{ maitres = { Forge = { { pnj = 5, nom = "Forgeron", carte = 1429, x = 41.8, y = 67, faction = "Alliance",
+    services = { { nom = "Forge de compagnon", competence = 50, prix = 450, niveau = 10 },
+      { nom = "Cuirasse en cuivre", competence = 10, prix = 100, objet = 2852 } } }, { pnj = 7, nom = "Grak" } } } }
+  local f = lib.MaitresDuMetier("Forge")
+  assert(#f == 2 and f[1].pnj == 5 and f[1].faction == "Alliance" and f[1].carte == 1429 and #f[1].services == 2
+    and f[1].services[1].prix == 450 and f[1].services[1].competence == 50 and f[1].services[2].objet == 2852
+    and f[2].services == nil, "maîtres et services ; un maître jamais relevé : services nil")
+  assert(lib.MaitresDuMetier("Couture") == nil, "métier sans maître connu : nil")
+  PNJ = "Creature-0-0-0-0-7-0"
+  GetNumTrainerServices = function() return 1 end
+  GetTrainerServiceInfo = function() return "Forge d'expert", "", "available" end
+  GetTrainerServiceSkillReq = function() return "Forge", 125 end
+  GetTrainerServiceCost = function() return 10000 end
+  GetTrainerServiceLevelReq = function() return 20 end
+  AC.evenement("TRAINER_SHOW")
+  local grak = lib.MaitresDuMetier("Forge")[2]
+  assert(grak.pnj == 7 and grak.services[1].nom == "Forge d'expert" and grak.services[1].competence == 125
+    and grak.services[1].prix == 10000 and grak.services[1].niveau == 20, "un maître relevé : ce qu'il enseigne")
+  dire("maîtres d'un métier, avec leurs services")
+
+  AC.remettre()
+  print = GLOBAUX.print
+end)() end
