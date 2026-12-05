@@ -2,7 +2,7 @@
 -- faite à la main ou par un add-on, est
 --   * ajoutée au courrier relevé du destinataire s'il est l'un de mes personnages relevés, du même royaume
 --     (chars[destinataire].mail, type « inventaires »), sans attendre qu'il ouvre sa boîte ; la relève suivante de sa boîte
---     (Base.lua) remplace le champ entier : la vérité corrige ;
+--     (Personnage.lua) remplace le champ entier : la vérité corrige ;
 --   * annoncée aux add-ons par AzerothCommune:QuandLettreEnvoyee(fn) : fn(GUID du destinataire ou nil s'il n'est pas à moi,
 --     nom saisi, objets = { { id = , count = }, … }, lettre = { money = or envoyé, cod = contre-remboursement, sujet = } ;
 --     cuivre, 0 sans or ni contre-remboursement ; AzerothCommune#124, pour Negoce#94).

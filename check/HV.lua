@@ -141,7 +141,7 @@ end
 
 function M.prixAchat(ctx)
   prendre(ctx)
-  -- Prix d'achat (Negoce#14, LibCommune#27 ; la question AC.PrixAchat, Questions.lua) : le moins cher entre marchand et HV,
+  -- Prix d'achat (Negoce#14, LibCommune#27 ; la question AC.PrixAchat, HV.lua) : le moins cher entre marchand et HV,
   -- palier par palier ; règle reprise de Handshake. Marchands : le moins cher à l'unité, hors stock limité et monnaies spéciales.
   GetTime = function() return 0 end -- les lignes de l'HV et les prix des marchands sont gardés le temps d'une image
   local hvTest = {
@@ -266,7 +266,7 @@ function M.scan(ctx)
   UnitGUID = function(u) if u == "player" then return "Player-6942-014B6DDC" end end
   UnitFactionGroup, time, AzerothCommuneMarket = function() return "Alliance" end, os.time, {}
   local scanned, realPrint = 0, print
-  ns.rappels["cours de l'HV"] = { function() scanned = scanned + 1 end } -- un rappel de QuandChange (Questions.lua)
+  ns.rappels["cours de l'HV"] = { function() scanned = scanned + 1 end } -- un rappel de QuandChange (AzerothCommune.lua)
   -- La demande se voit dans le chat, et l'absence de réponse aussi (le serveur n'a rien renvoyé le 26/11/2026).
   do
   local dits, after0, rep0, demandes = {}, C_Timer.After, C_AuctionHouse.ReplicateItems, 0

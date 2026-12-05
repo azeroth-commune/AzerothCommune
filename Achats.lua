@@ -1,7 +1,7 @@
 -- Azeroth Commune, la base, achats immédiats à l'HV (Composants#43, AzerothCommune#116) : l'achat confirmé, quel que soit
 -- le chemin (HV du jeu, Auctionator, mode marchand du Négoce), est
 --   * ajouté au courrier relevé du perso connecté (chars[perso].mail, type « inventaires »), sans attendre d'ouvrir la boîte ;
---     la relève suivante de la boîte (Base.lua) remplace le champ entier : la vérité efface un achat mal compté ;
+--     la relève suivante de la boîte (Personnage.lua) remplace le champ entier : la vérité efface un achat mal compté ;
 --   * annoncé aux add-ons par AzerothCommune:QuandAchatHV(fn) : fn(id, quantité, prix total en cuivre, GUID du perso).
 -- Le courrier n'est complété que si « inventaires » est souscrit ; le rappel est appelé dans tous les cas (un signal, pas
 -- un relevé). Marchandise : ConfirmCommoditiesPurchase retient l'achat au total du devis (COMMODITY_PRICE_UPDATED), compté à

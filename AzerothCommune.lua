@@ -14,25 +14,25 @@
 --   AC.Inventaire(guid)        -> { [itemID] = { sacs, banque, courrier, equipe } } (des nombres, 0 sans) ; le connecté : ses
 --                                 sacs lus à l'instant ; le reste, et les autres personnages, au dernier relevé (la banque à la
 --                                 dernière visite, le courrier à la dernière boîte ouverte, complété des achats à l'HV et des
---                                 lettres envoyées) ; nil pour un autre personnage jamais relevé (Questions.lua).
+--                                 lettres envoyées) ; nil pour un autre personnage jamais relevé (Personnage.lua).
 --   AC.Metiers(guid)           -> { [métier] = { rang, max, connues } } : le rang et le plafond, le meilleur des deux relevés
 --                                 (« métiers et compétences », fenêtre du métier) ; connues = { [clé de recette] = true }, nil quand
 --                                 aucune recette de ce métier n'est relevée (fenêtre jamais ouverte, et rien trouvé sans elle) ;
---                                 nil pour un personnage jamais relevé (Questions.lua).
+--                                 nil pour un personnage jamais relevé (Personnage.lua).
 --   AC.QuiSaitFabriquer(clé)   -> { GUID, … } : mes personnages qui connaissent cette recette, le connecté d'abord, puis par nom ;
---                                 {} sans personne (Questions.lua).
+--                                 {} sans personne (Recettes.lua).
 --   AC.Cours(id)               -> { min, qty, tiers = { { price, qty }, … } } : la ligne de ton HV, celle du dernier scan du
 --                                 socle (absent de ce scan : { qty = 0 }, plus en vente), à défaut celle d'un fournisseur
---                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (Questions.lua).
+--                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (HV.lua).
 --   AC.EtatHV()                -> { scan, fournisseur } : la date lisible du dernier scan du socle pour ton HV (nil sans), le
---                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (Questions.lua).
+--                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (HV.lua).
 --   AC.PrixAchat(id, qty)      -> coût, source (« marchand » ou « HV »), partiel : le prix d'achat (langage commun), au moins
 --                                 cher entre les marchands (payé en or, hors stock limité) et l'HV (palier par palier au dernier
 --                                 scan, le reste au dernier palier si l'HV n'en a pas assez : partiel) ; nil si ni marchand ni HV
---                                 (Questions.lua).
+--                                 (HV.lua).
 --   AC.Depot(id, qty, durée)   -> le dépôt d'une annonce, en cuivre : prix de revente × taux mesuré à l'HV (pour 8 h ; 20 % tant
 --                                 qu'il n'est pas mesuré) × facteur de la durée × quantité, au moins le minimum mesuré (1 pc sans) ;
---                                 durée en heures, 2, 8 (sans durée) ou 24 ; nil pour une autre (Questions.lua).
+--                                 durée en heures, 2, 8 (sans durée) ou 24 ; nil pour une autre (HV.lua).
 --   AC.Personnage(guid)        -> { guid, nom, niveau, faction } : le connecté lu dans le jeu, un autre de mes personnages
 --                                 d'après sa fiche (écrite à chacune de ses connexions) ; nil sinon. Ne souscrit à rien.
 --   AC.Personnages()           -> { Personnage, … } : mes personnages relevés, le connecté d'abord, puis par nom.
@@ -40,26 +40,26 @@
 --                                 (« Prénom », « Prénom Nom », « Prénom-Royaume », sans casse) ; nil sinon.
 --   AC.Objet(id)               -> { nom, lien, prixRevente } : chaque champ du relevé, à défaut du catalogue extrait du client, à
 --                                 défaut du cache du jeu ; un objet sans lien est demandé au serveur et retenu pour la session ;
---                                 nil quand rien n'en connaît le nom (Interface.lua).
---   AC.NomObjet(id)            -> le lien de l'objet, à défaut son nom, à défaut « objet <id> » (d'après AC.Objet ; Interface.lua).
+--                                 nil quand rien n'en connaît le nom (Objets.lua).
+--   AC.NomObjet(id)            -> le lien de l'objet, à défaut son nom, à défaut « objet <id> » (d'après AC.Objet ; Objets.lua).
 --   AC.TrouverObjet(texte)     -> l'ID d'après un lien, un ID ou le nom exact d'un objet (sans casse : relevé, catalogue, ou
 --                                 arrivé du serveur pendant la session), à défaut le nom d'une recette (son produit) ; nil sinon
---                                 (Interface.lua).
+--                                 (Objets.lua).
 --   AC.ChercherObjets(texte, max) -> { { id, name, fabricable }, … } : les objets dont le nom contient texte (2 lettres au
 --                                 moins, 8 par défaut), parmi les objets (relevés, puis le catalogue extrait du client) et ceux que
 --                                 fabrique la base des recettes ; fabricables d'abord, puis ceux qui commencent par texte
---                                 (Interface.lua).
+--                                 (Objets.lua).
 --   AC.BaseDesRecettes()       -> { [clé] = recette } (forme : « base des recettes », plus bas) ; nil vide. La même table tant
 --                                 qu'aucun relevé ne la change (fenêtre de métier, maître) ; souscrit aussi aux maîtres de
 --                                 métier, d'où vient prix_maitre. Les noms des objets des recettes vues sont demandés au serveur
---                                 s'ils manquent (Questions.lua).
---   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Questions.lua).
+--                                 s'ils manquent (Recettes.lua).
+--   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Quetes.lua).
 --   AC.MaitresDuMetier(métier) -> maîtres, lot : { { pnj, nom, carte, x, y, faction, services = { { nom, competence, prix,
 --                                 objet, niveau }, … } }, … } : les maîtres de la réserve (Fabrikao) ; services : ce que chacun,
 --                                 relevé en jeu, enseigne dans ce métier (nil s'il n'est pas relevé) ; nil pour un métier sans
---                                 maître connu (Commerce.lua).
+--                                 maître connu (Recettes.lua).
 --   AC.QuandChange(question, fn) : fn(question) après chaque relevé qui change ses réponses : « Metiers » (gain de compétence),
---                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (Questions.lua).
+--                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (AzerothCommune.lua).
 -- Signaux (un signal, pas un relevé : appelés que le type soit souscrit ou non) :
 --   AC:QuandAchatHV(fn)        : fn(id, quantité, prix total en cuivre, GUID du perso) à chaque achat immédiat confirmé à l'HV,
 --                                 quel que soit le chemin ; le courrier relevé s'en complète aussi (Achats.lua, #116).
@@ -85,7 +85,7 @@
 -- absent » (le marchand ne vend pas le patron annoncé), « marchand inconnu » (il le vend, la réserve ne le dit pas) : pour
 -- ces deux-là, attendu et vu sont « en vente » ou « absent » ; un écart que la réserve en cours a réglé n'est plus rendu ;
 -- recette : sa clé dans la base des recettes ; patron : l'objet patron de la réserve ; date : le dernier relevé qui l'a vu
--- (Commerce.lua).
+-- (Recettes.lua).
 -- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:PVDuFamilier(courbe).
 --
 -- Forme de la base des recettes : { [clé] = { profession, name, output (nil : enchantement), reagents, made_min, made_max,
@@ -107,7 +107,7 @@
 --   réserve, #71 : les outils demandés, du client, { { nom, objets = { objet qui convient, … } }, … } ; nil sans), prix_maitre
 --   (cuivre, d'un maître relevé), provenance } }. Les recettes vues sur tous les persos (relevé direct, sans champ
 --   provenance), la réserve extraite du client (provenance « extrait du client ») pour les objets qu'aucune recette vue ne
---   fabrique (Commerce.lua). Les maîtres de métier relevés passent devant les deux (#72) : une recette qu'un maître enseigne
+--   fabrique (Recettes.lua). Les maîtres de métier relevés passent devant les deux (#72) : une recette qu'un maître enseigne
 --   (rapprochée par l'objet enseigné, sinon par le nom, dans le métier du service) prend sa compétence demandée en level,
 --   source « maître », source_provenance et level_provenance « relevé direct » et prix_maitre ; les autres gardent les
 --   valeurs de la réserve.
@@ -121,7 +121,7 @@
 --   plus, nil quand vides } (nil sans objet) } } ; listes de questID, nil quand vides. Deux provenances, jamais mélangées :
 --   QuestieDB en direct quand il est installé et accepte notre contrat (QuetesQuestieDB.lua, la faction du perso connecté,
 --   noms dans la langue du client) ; sinon la réserve (QuetesReserve.lua, la sortie du même convertisseur, pour la faction du
---   perso) ; rien sans souscription (Souscriptions.lua).
+--   perso) ; rien sans souscription (Quetes.lua).
 local _, ns = ...
 AzerothCommune = {}
 local lib = AzerothCommune
@@ -249,7 +249,7 @@ end
 
 local function nonVide(v) return type(v) == "string" and v ~= "" end
 
--- Le build du client, un nombre (2e retour de GetBuildInfo, « 64000 ») : ns.build(), le lot de chaque relevé (Base.lua).
+-- Le build du client, un nombre (2e retour de GetBuildInfo, « 64000 ») : ns.build(), le lot de chaque relevé (Souscriptions.lua).
 local build = releve("build", "le 2e retour de GetBuildInfo() est un numéro de build",
   function(b) return tonumber(b) ~= nil end, function() return (select(2, GetBuildInfo())) end)
 function ns.build() return tonumber(build()) end
@@ -317,9 +317,9 @@ function ns.pnj()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (Commerce.lua),
--- « métiers et compétences » sur un gain de compétence (Base.lua, #69). Rappelle les fonctions des questions de ce type
--- (AC.QuandChange, Questions.lua : ns.rappels). Un rappel qui plante ne prive pas les autres ni le relevé (erreur rendue au
+-- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (HV.lua),
+-- « métiers et compétences » sur un gain de compétence (Personnage.lua, #69). Rappelle les fonctions des questions de ce type
+-- (AC.QuandChange, plus bas : ns.rappels). Un rappel qui plante ne prive pas les autres ni le relevé (erreur rendue au
 -- gestionnaire du jeu).
 -- ponytail: seuls ces deux types signalent ; un autre appellera ns.signalerReleve au bout de son relevé quand une question
 -- en aura besoin.
@@ -333,9 +333,20 @@ function ns.signalerReleve(typeDeDonnees)
   end
 end
 
+-- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé,
+-- ns.signalerReleve). ponytail: seuls ces deux relevés signalent ; un autre type signalera quand une question en aura besoin.
+function lib.QuandChange(question, fn)
+  local t = ns.signalDe[question] -- rempli par les déclarations de types (quandChange)
+  if not t then return nil, "pas de rappel pour cette question" end
+  ns.poser(question) -- sans souscription, rien ne serait relevé, donc jamais rappelé
+  ns.rappels[t] = ns.rappels[t] or {}
+  table.insert(ns.rappels[t], function() fn(question) end)
+  return true
+end
+
 -- Le cache des questions (#128) : une table qui ne vaut que le temps d'une image (même GetTime()), vidée aussi à chaque relevé
--- (ns.signalerReleve, marchand vu : Commerce.lua) ; les lignes de l'HV et les prix des marchands y sont gardés, pour qu'un calcul
--- demande mille prix sans saccade (Questions.lua). ns.indexObjets (la recherche d'objets, Interface.lua) part avec lui.
+-- (ns.signalerReleve, marchand vu : Marchands.lua) ; les lignes de l'HV et les prix des marchands y sont gardés, pour qu'un calcul
+-- demande mille prix sans saccade (HV.lua, Marchands.lua). ns.indexObjets (la recherche d'objets, Objets.lua) part avec lui.
 local image, imageDe = {}, nil
 function ns.image()
   local t = GetTime()
@@ -382,7 +393,7 @@ end
 
 -- Les relevés sans contexte (rien à ouvrir : fiche, sacs, équipement, métiers, recettes connues sans fenêtre, objets), chacun
 -- ajouté par son module, refaits aussitôt qu'une question souscrit pour la première fois à un de leurs types (ns.poser) :
--- l'add-on qui vient d'être installé n'attend pas la connexion suivante (ns.releverSansContexte, Base.lua).
+-- l'add-on qui vient d'être installé n'attend pas la connexion suivante (ns.releverSansContexte, Souscriptions.lua).
 ns.relevesSansContexte = {}
 
 -- Le cadre des événements d'un module : chaque événement vu est daté dans AzerothCommuneDB.events (diagnostic : une fenêtre a-t-elle

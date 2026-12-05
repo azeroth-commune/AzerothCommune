@@ -11,7 +11,7 @@
 --   exports : facultatif, ce que l'add-on sait photographier en grilles (export de Capture.lua) ; AzerothCommune.Exports()
 --   rend ceux du socle puis ceux de tous les add-ons regroupés, que l'add-on d'atelier Diagnostic liste et lance (#33).
 -- Le socle ne se regroupe pas lui-même : pas de ligne à lui dans le menu ; sa page est l'entrée « Azeroth Commune »
--- (les add-ons présents, les souscriptions et l'état des données relevées), ses exports viennent de Base.lua (ns).
+-- (les add-ons présents, les souscriptions et l'état des données relevées), ses exports viennent de ses types (ns.exportsSocle) et du noyau (ns.exportErreurs).
 -- Bouton : clic = l'add-on s'il est seul, sinon la liste des add-ons et de leurs outils ; clic droit = les réglages ;
 -- glisser = le déplacer. Seul, un add-on garde son icône sur le bouton.
 -- Rien n'est sauvegardé ici : l'angle du bouton est écrit dans le store de chaque add-on regroupé (minimap_angle), et lu
@@ -52,11 +52,12 @@ local function ouvrirOutil(o)
   if w and w:IsShown() then w:Raise() else o.ouvrir() end
 end
 
--- Les exports du socle (ns.exportsSocle), puis ceux de tous les add-ons regroupés dans l'ordre d'arrivée :
--- { cle, libelle, description, donnees, addon }. Lu à chaque appel : un add-on regroupé après l'entrée en jeu y est aussi.
+-- Les exports du socle (ns.exportsSocle, déclarés par ses types, puis celui du diagnostic, ns.exportErreurs), puis ceux de
+-- tous les add-ons regroupés dans l'ordre d'arrivée : { cle, libelle, description, donnees, addon }. Lu à chaque appel : un
+-- add-on regroupé après l'entrée en jeu y est aussi.
 function lib.Exports()
   local t = {}
-  for _, r in ipairs({ { nom = NOM, exports = ns.exportsSocle }, unpack(lib.regroupes) }) do
+  for _, r in ipairs({ { nom = NOM, exports = ns.exportsSocle }, { nom = NOM, exports = { ns.exportErreurs } }, unpack(lib.regroupes) }) do
     for _, e in ipairs(r.exports or {}) do
       t[#t + 1] = { cle = e.cle, libelle = e.libelle, description = e.description, donnees = e.donnees, addon = r.nom }
     end

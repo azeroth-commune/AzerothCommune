@@ -8,7 +8,7 @@
 -- prévient une fois par session. La base est construite d'un coup, à la première lecture (une souscription : rien sans),
 -- et gardée pour la session (#110 : ~110 ms en jeu, ~160 ms à froid).
 -- Lot : { provenance = « autre add-on », source = « QuestieDB », version = sa version (sa TOC) } ; un autre add-on ne dit
--- ni build ni date (Fournisseurs.lua).
+-- ni build ni date (HV.lua).
 -- La réserve (QuetesReserve.lua, #112) est la sortie de ce convertisseur, en français, une fois par faction, hors du jeu
 -- (tools/reserve_quetes.sh de l'atelier) : même forme, même sémantique ; seule différence, les noms ici sont ceux de la
 -- langue du client (QuestieDB traduit seul selon GetLocale), l'anglais à défaut. La base est celle de la faction du perso

@@ -289,7 +289,7 @@ local function scanKnownRecipes()
   -- ajoute des connues sans rien retirer : relevé partiel, noté une fois fini (il court sur plusieurs images)
   ns.releverRecettesSansFenetre(c.recipes, candidates, function() ns.noterLot("recipes", false, c.lots) end)
 end
--- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (Base.lua, #128).
+-- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (ns.poser, #128).
 table.insert(ns.relevesSansContexte or {}, function() safe("recipes_login", scanKnownRecipes) end)
 
 -- Le relevé des maîtres de métier passe devant la réserve (#72) : pour chaque service d'un maître relevé (AzerothCommuneDB.trainers),
@@ -365,7 +365,7 @@ local function appliquerMaitres(d)
   return n
 end
 
--- L'accesseur privé de la base des recettes (BaseDesRecettes, Questions.lua) : les recettes vues, puis la réserve pour les objets qu'aucune
+-- L'accesseur privé de la base des recettes (BaseDesRecettes, plus bas) : les recettes vues, puis la réserve pour les objets qu'aucune
 -- recette vue ne fabrique. Une recette vue que la réserve connaît aussi en prend la compétence pour l'apprendre (et sa provenance), les seuils
 -- jaune et gris, la source, le prix du patron, le temps de recharge, la condition, le patron et ses marchands, le temps
 -- d'incantation et les outils (la fenêtre de métier ne les donne pas), sur une copie.

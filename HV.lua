@@ -168,7 +168,7 @@ function ns.champsARelever(typeDeDonnees)
   return reste
 end
 
--- Appelé par les questions Cours et EtatHV (Questions.lua) ; d, lotGD : ce que rend la base (nil sans relevé).
+-- Appelé par les questions Cours et EtatHV (plus bas) ; d, lotGD : ce que rend la base (nil sans relevé).
 -- Rend { objet = fn(itemID) -> ligne ou nil, hv, depot } et le lot { provenance, fournisseur, champs, releve, fragile, scan }.
 -- ligne = { min, qty, auctions, tiers, hist, age, sources = { champ = nom du fournisseur } }. Lot : celui de GameData
 -- (relevé direct) s'il a scanné ton HV, sinon la provenance du premier fournisseur (« autre add-on » et son nom ; un autre
@@ -263,7 +263,7 @@ local function aggregate(rows)
 end
 ns.aggregate = aggregate
 
--- L'historique (lourd) n'est pas copié quand un fournisseur le tient, frais, pour cet HV (Fournisseurs.lua) ; prix,
+-- L'historique (lourd) n'est pas copié quand un fournisseur le tient, frais, pour cet HV (plus haut) ; prix,
 -- quantité, annonces et paliers que le scan vient de voir sont toujours gardés : ils font foi.
 local function historiqueFourni() return not ns.champsARelever("cours de l'HV").hist end
 
@@ -312,7 +312,7 @@ end
 -- jeu (C_AuctionHouse.CalculateCommodityDeposit, durée n° 2 : 8 h sur Forever, qui a 2 h, 8 h et 24 h) : le taux sur 1 000
 -- unités (le minimum n'y joue pas) et le minimum sur une seule unité d'un objet bon marché. Résultats : AzerothCommuneDB.deposit
 -- = { rate24, min, checked }. Attention : rate24 est le taux pour 8 h (nom d'origine gardé dans la base) ; les autres durées
--- en sont des multiples mesurés au Journal du Négoce (AzerothCommune.Depot, Questions.lua).
+-- en sont des multiples mesurés au Journal du Négoce (AzerothCommune.Depot, plus bas).
 local function learnDeposit()
   local rates, mins, sondee = {}, {}, false
   for id, d in pairs(ns.VENDOR_DB or {}) do
