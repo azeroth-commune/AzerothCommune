@@ -431,6 +431,28 @@ local function requestScan()
   attendre(lastRequest)
 end
 
+-- Le scan part quand l'HV est au calme : pendant que ses entrées arrivent (~20 s), le serveur laisse des recherches
+-- sans réponse (blocages du mode marchand à 15:46:22 et 15:46:39 le 02/12/2026, scan demandé à 15:46:17, lu à 15:46:40 ;
+-- pareil à 12:27 et 10:57). À l'ouverture, on attend donc 3 s sans aucune requête de l'HV (de nous ou d'un autre add-on :
+-- les recherches du Négoce d'abord), au plus 60 s, puis on demande le scan. Le bouton, lui, demande tout de suite.
+local CALME, CALME_MAX = 3, 60
+local derniereRequete -- GetTime() de la dernière requête de l'HV
+local guette = false
+local function guetterRequetes()
+  if guette then return end
+  guette = true
+  for _, n in ipairs({ "SendSearchQuery", "SendSellSearchQuery", "SearchForItemKeys", "SendBrowseQuery", "QueryOwnedAuctions" }) do
+    if C_AuctionHouse[n] then hooksecurefunc(C_AuctionHouse, n, function() derniereRequete = GetTime() end) end
+  end
+end
+local function demanderAuCalme(depuis)
+  if not ahOpen then return end
+  if not derniereRequete or GetTime() - derniereRequete >= CALME or GetTime() - depuis >= CALME_MAX then
+    return ns.safe("auction_request", requestScan)
+  end
+  C_Timer.After(1, function() demanderAuCalme(depuis) end)
+end
+
 -- Un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la seconde qui
 -- suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV fermé, ou au-delà
 -- de 3 min sans réponse. Privé depuis que le Négoce ne retient plus ses recherches (Negoce#80, retour en arrière) : check.lua.
@@ -496,7 +518,9 @@ ns.ecouter({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_
   if event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
     ns.safe("auction_button", scanButton)
-    C_Timer.After(1, function() if ahOpen then ns.safe("auction_request", requestScan) end end) -- l'HV prêt avant la demande
+    ns.safe("auction_guet", guetterRequetes)
+    local ouvert = GetTime()
+    C_Timer.After(1, function() demanderAuCalme(ouvert) end) -- l'HV prêt avant la demande, puis au calme
     C_Timer.After(2, function() ns.safe("auction_deposit", learnDeposit) end)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     ahOpen = false

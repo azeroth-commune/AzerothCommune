@@ -49,10 +49,14 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         AzerothCommuneDB.scanDemande = time() - 3600
         assertEquals(false, ns.scanHVEnAttente()) -- HV fermé
         FireEvent("AUCTION_HOUSE_SHOW")
-        assertEquals(true, ns.scanHVEnAttente()) -- scan dû, la demande part dans la seconde
-        local t0 = h
-        ecouler(1)
+        assertEquals(true, ns.scanHVEnAttente()) -- scan dû
+        -- une requête de l'HV vient de partir (le Journal, des recherches) : le scan attend 3 s de calme
+        C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
+        h = h + 1; ecouler(1)
+        assertEquals(0, demandes)
+        h = h + 3; ecouler(1)
         assertEquals(1, demandes)
+        local t0 = h
         local b = AzerothCommuneScanHV
         h = t0 + 20; ecouler(5); ecouler(20); ecouler(60)
         assertEquals(1, demandes) -- jamais de 2e demande : des recherches poussent la réponse
@@ -72,7 +76,7 @@ test("ScanHVEnAttente et le bouton pendant les 3 min d'attente, sans conseil de 
         AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 3600, items = {} }
         AzerothCommuneDB.scanDemande = time() - 3600
         FireEvent("AUCTION_HOUSE_SHOW")
-        ecouler(1)
+        h = h + 4; ecouler(1)
         assertEquals(true, ns.scanHVEnAttente())
         local nb = C_AuctionHouse.GetNumReplicateItems
         C_AuctionHouse.GetNumReplicateItems = function() return 0 end
