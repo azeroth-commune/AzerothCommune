@@ -2485,8 +2485,8 @@ do (function()
   -- La demande des noms des objets des recettes vues passe dans le socle : une fois par recette et par session.
   demandes = {}
   AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = { { id = 2776, qty = 1 } } } },
-    objets = { [3577] = { nom = "Barre d'or", lien = lien(3577) } } }
-  assert(lib.BaseDesRecettes()[3308].output == 3577 and #demandes == 1 and demandes[1] == 2776, "le composant sans nom : demandé")
+    objets = { [3577] = { nom = "Barre d'or" } } } -- nommé, sans lien : pas demandé (le catalogue nomme presque tout)
+  assert(lib.BaseDesRecettes()[3308].output == 3577 and #demandes == 1 and demandes[1] == 2776, "seul le composant sans nom : demandé")
   lib.BaseDesRecettes()
   assert(#demandes == 1, "une fois par session")
   dire("objet, noms des objets des recettes vues")

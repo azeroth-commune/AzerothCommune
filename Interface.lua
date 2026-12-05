@@ -177,6 +177,13 @@ local function objet(id)
   return o.nom and o or nil
 end
 ns.objet = objet
+-- Demande au serveur le nom d'un objet que rien ne nomme (relevé, catalogue, session, cache du jeu), retenu pour la session :
+-- les objets des recettes vues (BaseDesRecettes, Questions.lua). Pas le lien : le catalogue nomme presque tout.
+function ns.demanderNom(id)
+  local vu = AzerothCommuneItems and AzerothCommuneItems.items and AzerothCommuneItems.items[id]
+  if vu and vu.name or ns.catalogueObjets and ns.catalogueObjets[id] or ns.objetsDeSession[id] or infoObjet(id) then return end
+  lib.RetenirObjet(id, ns.objetsDeSession)
+end
 function lib.Objet(id)
   ns.poser("Objet")
   return objet(id)

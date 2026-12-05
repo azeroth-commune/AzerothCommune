@@ -146,8 +146,8 @@ function lib.BaseDesRecettes()
   for k, r in pairs(d or {}) do
     if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
       nomsDemandes[k] = true
-      if r.output then ns.objet(r.output) end
-      for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.objet(rg.id) end end
+      if r.output then ns.demanderNom(r.output) end
+      for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.demanderNom(rg.id) end end
     end
   end
   return d and next(d) and d or nil
