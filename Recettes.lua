@@ -1,48 +1,153 @@
--- Azeroth Commune, la base, partie commerce : recettes, maîtres de métier, marchands et hôtel des ventes.
+-- Azeroth Commune, module Recettes (#131) : les recettes de bout en bout, les recettes connues de mes persos, la base des
+-- recettes (vues en jeu, puis la réserve livrée avec le socle), les maîtres de métier et les écarts entre un relevé et la
+-- réserve : relevés, rangement, sondes, questions (Metiers pour sa partie recettes, QuiSaitFabriquer, BaseDesRecettes,
+-- MaitresDuMetier, Ecarts) et exports « recettes » et « maitres ».
 --   AzerothCommuneDB.recipes[clé]  : chaque recette vue dans une fenêtre de métier, avec ce qu'elle produit et ses
 --                              composants. Clé = ID du sort de la recette quand le jeu le donne, sinon « Métier:Nom ».
 --   chars[perso].recipes      : par métier, rang, maximum et recettes connues (clé -> difficulté,
 --                              ou true quand relevée sans fenêtre).
+--   AzerothCommuneDB.trade_seen[métier] : la dernière fenêtre de ce métier vue, et combien de recettes le jeu y a données.
 --   AzerothCommuneDB.trainers[npc]  : ce que chaque maître enseigne, à quel prix, quel rang et quel niveau requis.
---   AzerothCommuneDB.vendors[npc]   : ce que chaque marchand vend, à quel prix, par combien, en stock limité ou non.
 --   AzerothCommuneDB.ecarts[clé]    : les écarts entre un maître ou un marchand vu et la réserve des recettes (#84).
---   AzerothCommuneMarket[maison] : dernier scan complet de l'hôtel des ventes, sous la maison de l'HV (ns.maisonHV,
---                              « n° de serveur-faction », « 6942-Alliance ») : par objet, le prix unitaire le
---                              plus bas, la quantité en vente et les paliers de prix les moins chers ; l'historique,
---                              seulement si aucun fournisseur ne le tient (AuctionDB frais : Fournisseurs.lua).
 -- Rien ne se lit sans la fenêtre ouverte (sauf les recettes connues, relevées aussi à la connexion parmi celles déjà
--- vues) : ouvre tes métiers, parle aux maîtres et aux marchands, ouvre l'HV.
+-- vues) : ouvre tes métiers, parle aux maîtres.
 local _, ns = ...
-local lib = AzerothCommune -- royaume, faction, maison de l'HV, relevé des recettes : relevés et sondés par AzerothCommune.lua
+local lib = AzerothCommune
+local CONNUES, BASE, MAITRES = "recettes connues", "base des recettes", "maîtres de métier"
+local function nonVide(v) return type(v) == "string" and v ~= "" end
+local cadreRecettes, reprise -- le cadre des événements (plus bas) ; le relevé sans fenêtre en pause pendant un combat
 
-local function itemIDOf(link) return tonumber(link and link:match("item:(%d+)")) end
+-- Relevé des recettes connues, dans la fenêtre de métier ouverte (API moderne C_TradeSkillUI de Forever) : toutes
+-- les recettes du métier, apprises ou non, avec produit et composants. La base sauvegarde ce qu'il rend (plus bas). Rend
+-- { metier, rang, max, connues = { [clé] = difficulté }, recettes = { [clé] = … }, total, illisibles, premiereErreur }, ou
+-- nil, raison (et le métier pour « liste vide »).
+local DIFFICULTE = { [0] = "optimal", [1] = "medium", [2] = "easy", [3] = "trivial" } -- Enum.TradeskillRelativeDifficulty
+
+-- Sonde : la fiche de la première recette lisible (relevé en masse) a un nom, un produit (sauf un enchantement) et des
+-- composants. Fenêtre de métier ouverte : pas de relevé sans contexte, RelancerSondes la saute.
+-- ponytail: une liste vide n'est pas rouge : c'est l'état passager juste après l'ouverture (TRADE_SKILL_LIST_UPDATE
+-- suit) ; une liste toujours vide ne se verrait qu'à « pas encore vue ». La sonder si ce cas arrive.
+ns.declarerSonde("recettes", "la fiche d'une recette (GetRecipeInfo, GetRecipeSchematic) porte un nom, un produit (sauf un enchantement) et ses composants",
+  function(nom, produit, composants, enchant)
+    return nonVide(nom) and (type(produit) == "number" or enchant == true) and type(composants) == "number" and composants > 0
+  end)
+
+function ns.releverRecettes()
+  local T = C_TradeSkillUI
+  local p = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+  local metier = p and p.professionName
+  if not metier or metier == "" then return nil, "pas de métier ouvert" end
+  -- Pièges vus dans Mastercraft : une fenêtre liée (le métier d'un autre joueur) ou d'un PNJ n'est pas à nous ; et
+  -- juste après l'ouverture, la liste peut encore être celle du métier précédent.
+  if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
+    or (T.IsNPCCrafting and T.IsNPCCrafting()) then return nil, "métier d'un autre" end
+  -- GetAllRecipeIDs (non documentée, utilisée par DataStore sur ce client) ignore filtres et en-têtes repliés.
+  local liste = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or T.GetFilteredRecipeIDs()
+  if liste and liste[1] and T.GetProfessionInfoByRecipeID then
+    local owner = T.GetProfessionInfoByRecipeID(liste[1])
+    if owner and owner.professionName ~= metier and owner.parentProfessionName ~= metier then return nil, "liste pas à jour" end
+  end
+  if not liste or #liste == 0 then return nil, "liste vide", metier end -- TRADE_SKILL_LIST_UPDATE suivra
+  local r = { metier = metier, rang = p.skillLevel, max = p.maxSkillLevel, connues = {}, recettes = {}, total = #liste, illisibles = 0 }
+  local sondee = false
+  for _, id in ipairs(liste) do
+    -- une recette qui fait planter l'API ne doit pas faire perdre tout le métier
+    local ok, err = pcall(function()
+      local info = T.GetRecipeInfo(id)
+      if not info or info.isDummyRecipe then return end
+      local s = T.GetRecipeSchematic(id, false)
+      local composants = {}
+      for _, slot in ipairs(s and s.reagentSlotSchematics or {}) do
+        local rg = slot.reagents and slot.reagents[1]
+        local base = not Enum.CraftingReagentType or slot.reagentType == nil or slot.reagentType == Enum.CraftingReagentType.Basic
+        if rg and base and slot.required ~= false then -- composants de base seulement (pas les optionnels)
+          composants[#composants + 1] = { id = rg.itemID, currency = rg.currencyID, qty = slot.quantityRequired }
+        end
+      end
+      if not sondee then
+        sondee = true
+        ns.sonder("recettes", info.name, s and s.outputItemID, #composants, info.isEnchantingRecipe)
+      end
+      r.recettes[id] = {
+        profession = metier, name = info.name, output = s and s.outputItemID, reagents = composants,
+        made_min = s and s.quantityMin, made_max = s and s.quantityMax ~= s.quantityMin and s.quantityMax or nil,
+        enchant = info.isEnchantingRecipe or nil, icon = info.icon,
+      }
+      if info.learned then r.connues[id] = DIFFICULTE[info.relativeDifficulty] or info.relativeDifficulty or true end
+    end)
+    if not ok then r.illisibles, r.premiereErreur = r.illisibles + 1, r.premiereErreur or (id .. " : " .. tostring(err)) end
+  end
+  return r
+end
+
+-- Range un relevé de la fenêtre (r) dans metiers = { [métier] = { rank, max, known } } : sa liste prime ; une recette
+-- connue qu'elle ne liste pas du tout (trouvée sans fenêtre) reste. Rend l'entrée du métier.
+function ns.rangerRecettes(metiers, r)
+  for id, v in pairs(metiers[r.metier] and metiers[r.metier].known or {}) do
+    if type(id) == "number" and not r.recettes[id] then r.connues[id] = v end -- clé « Métier:Nom » : ancien relevé, pas reprise
+  end
+  metiers[r.metier] = { rank = r.rang, max = r.max, known = r.connues }
+  return metiers[r.metier]
+end
+
+---------------------------------------------------------------------------------------------------
+-- Relevé des recettes connues sans la fenêtre : sur Forever, IsPlayerSpell(ID du sort de la recette) dit vrai pour une
+-- recette connue (idée vue dans Mastercraft, dont le code n'est pas repris). Pour chaque métier du personnage, interroge
+-- les recettes candidates (recettes = { [ID] = { profession, … } } : la base passe les recettes vues et la réserve,
+-- plus bas). PAR_IMAGE par image, jamais en combat (reprise à la fin du combat). Fusionne dans
+-- metiers = { [métier] = { rank, max, known } } : ajoute les connues qui manquent (true), ne retire rien, garde la
+-- difficulté lue en fenêtre. fini() une fois tout interrogé.
+local PAR_IMAGE = 60
+
+function ns.releverRecettesSansFenetre(metiers, recettes, fini)
+  if not (IsPlayerSpell and GetProfessions) then return nil, "API absente" end
+  local miens = {}
+  for _, index in pairs({ GetProfessions() }) do -- des index, avec des trous
+    local nom, _, rang, max = GetProfessionInfo(index)
+    if nom then miens[nom] = { rang, max } end
+  end
+  local file, vu = {}, {}
+  local function candidate(id, metier)
+    if type(id) == "number" and miens[metier] and not vu[id] then vu[id], file[#file + 1] = true, { id, metier } end
+  end
+  -- ponytail: un métier se reconnaît à son nom ; une recette sous un nom d'une autre langue que le client ne sert pas.
+  for id, rec in pairs(recettes or {}) do candidate(id, type(rec) == "table" and rec.profession) end
+  local i = 0
+  local function image()
+    if InCombatLockdown() then
+      reprise = image -- ponytail: un seul relevé en pause à la fois (il n'y en a qu'un par session)
+      pcall(cadreRecettes.RegisterEvent, cadreRecettes, "PLAYER_REGEN_ENABLED") -- la fin du combat le reprend
+      return
+    end
+    for _ = 1, PAR_IMAGE do
+      i = i + 1
+      local c = file[i]
+      if not c then if fini then fini() end return end
+      local ok, connue = pcall(IsPlayerSpell, c[1]) -- un ID que ce client ignore n'arrête pas le relevé
+      if ok and connue then
+        local m = metiers[c[2]] or { known = {} }
+        metiers[c[2]], m.rank, m.max = m, miens[c[2]][1], miens[c[2]][2]
+        m.known[c[1]] = m.known[c[1]] or true
+      end
+    end
+    C_Timer.After(0, image)
+  end
+  image()
+  return true
+end
+
+
+local itemIDOf = ns.itemIDOf
 
 -- L'ID du sort d'une recette se lit dans son lien (« |Henchant:2662| » ou « |Hspell:…| ») ;
 -- sans lien, le métier et le nom servent de clé.
 local function recipeKey(link, prof, name)
   return tonumber(link and (link:match("enchant:(%d+)") or link:match("spell:(%d+)"))) or (prof .. ":" .. name)
 end
-ns.itemIDOf, ns.recipeKey = itemIDOf, recipeKey
+ns.recipeKey = recipeKey
 
-local function safe(name, fn, ...)
-  local ok, err = pcall(fn, ...)
-  AzerothCommuneDB.errors[name] = (not ok) and tostring(err) or nil
-end
+local safe = ns.safe
 
--- Le PNJ de la fenêtre ouverte : son ID (6e champ du GUID « Creature-0-…-npcID-… ») et où on l'a vu.
-local function npc()
-  local guid = UnitGUID("npc")
-  local id = guid and tonumber((select(6, strsplit("-", guid))))
-  local map = C_Map.GetBestMapForUnit("player")
-  local pos = map and C_Map.GetPlayerMapPosition(map, "player")
-  local x, y = nil, nil
-  if pos then x, y = pos:GetXY() end
-  return id or UnitName("npc"), {
-    name = UnitName("npc"), zone = GetZoneText(), subzone = GetSubZoneText(), map = map,
-    x = x and math.floor(x * 1000) / 10, y = y and math.floor(y * 1000) / 10,
-    faction = lib.Faction(), seen = ns.now(),
-  }
-end
 
 ---------------------------------------------------------------------------------------------------
 -- Recettes. Sur Forever les métiers passent par l'API moderne C_TradeSkillUI (GetTradeSkillLine n'existe pas). Le
@@ -80,12 +185,28 @@ local function scanTradeSkill(c)
   return releveRecettes(c)
 end
 
--- L'accesseur privé des recettes connues : les recettes vues et, par perso, ses métiers et recettes connues.
-ns.lire["recettes connues"] = function()
-  local persos, lots = {}, {}
-  for k, c in pairs(AzerothCommuneDB.chars) do persos[k], lots[k] = c.recipes, c.recipes and c.lots and c.lots.recipes end
-  return { recettes = AzerothCommuneDB.recipes, persos = persos }, { persos = lots }
+-- La partie recettes de la question Metiers (Personnage.lua) : la fenêtre de métier ou le relevé sans fenêtre (recipes = {
+-- [métier] = { rank, max, known } }) complète out par metier(nom, rang, max) ; quand la fiche existe (aFiche), seulement ses
+-- métiers : un métier abandonné garde ses recettes relevées (jamais élaguées). Rend les recettes du perso (nil : jamais relevées).
+function ns.metiersRecettes(c, out, metier, aFiche)
+  for nom, r in pairs(c.recipes or {}) do
+    local m = (not aFiche or out[nom]) and metier(nom, r.rank, r.max)
+    if m and type(r.known) == "table" then
+      m.connues = {}
+      for k in pairs(r.known) do m.connues[k] = true end -- la difficulté (lue en fenêtre) n'est plus rendue
+    end
+  end
+  return c.recipes
 end
+
+-- L'accesseur privé des recettes connues : les recettes vues et, par perso, ses métiers et recettes connues.
+ns.declarerType{ nom = CONNUES, rangement = { persos = { "recipes" }, base = { "recipes", "trade_seen" } },
+  sondes = { recipes = "recettes", trade_seen = "recettes" }, questions = { "Metiers", "QuiSaitFabriquer" },
+  lire = function()
+    local persos, lots = {}, {}
+    for k, c in pairs(AzerothCommuneDB.chars) do persos[k], lots[k] = c.recipes, c.recipes and c.lots and c.lots.recipes end
+    return { recettes = AzerothCommuneDB.recipes, persos = persos }, { persos = lots }
+  end }
 
 -- La réserve : RecettesReserve.lua, généré par tools/build_recipe_data_client.py de l'atelier depuis les
 -- tables du client Forever et ses correctifs en cache (#54), hors du repo tant que la licence n'est pas choisie : absent
@@ -168,7 +289,7 @@ local function scanKnownRecipes()
   -- ajoute des connues sans rien retirer : relevé partiel, noté une fois fini (il court sur plusieurs images)
   ns.releverRecettesSansFenetre(c.recipes, candidates, function() ns.noterLot("recipes", false, c.lots) end)
 end
--- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (Base.lua, #128).
+-- Aussi refait aussitôt qu'une question souscrit pour la première fois aux recettes connues (ns.poser, #128).
 table.insert(ns.relevesSansContexte or {}, function() safe("recipes_login", scanKnownRecipes) end)
 
 -- Le relevé des maîtres de métier passe devant la réserve (#72) : pour chaque service d'un maître relevé (AzerothCommuneDB.trainers),
@@ -244,7 +365,7 @@ local function appliquerMaitres(d)
   return n
 end
 
--- L'accesseur privé de la base des recettes (BaseDesRecettes, Questions.lua) : les recettes vues, puis la réserve pour les objets qu'aucune
+-- L'accesseur privé de la base des recettes (BaseDesRecettes, plus bas) : les recettes vues, puis la réserve pour les objets qu'aucune
 -- recette vue ne fabrique. Une recette vue que la réserve connaît aussi en prend la compétence pour l'apprendre (et sa provenance), les seuils
 -- jaune et gris, la source, le prix du patron, le temps de recharge, la condition, le patron et ses marchands, le temps
 -- d'incantation et les outils (la fenêtre de métier ne les donne pas), sur une copie.
@@ -281,7 +402,7 @@ end
 -- contrat.
 local gardee -- { d, lot, sous = { tables d'où elle vient } }
 function ns.baseChangee() gardee = nil end
-ns.lire["base des recettes"] = function()
+local function lireBase()
   local sous = { AzerothCommuneDB.recipes, AzerothCommuneDB.trainers, ns.recettesReserve, ns.recettesReserveLot }
   local g = gardee
   if not (g and g.sous[1] == sous[1] and g.sous[2] == sous[2] and g.sous[3] == sous[3] and g.sous[4] == sous[4]) then
@@ -291,6 +412,16 @@ ns.lire["base des recettes"] = function()
   end
   return g.d, g.lot
 end
+-- les recettes vues, partagées avec les recettes connues ; la réserve n'est pas relevée
+ns.declarerType{ nom = BASE, rangement = { base = { "recipes" } }, sondes = { recipes = "recettes" },
+  questions = { "TrouverObjet", "ChercherObjets", "BaseDesRecettes" }, lire = lireBase,
+  exports = { { cle = "recettes", libelle = "Recettes", description = "toutes les recettes vues, avec produit et composants",
+    donnees = function() return AzerothCommuneDB.recipes end } } }
+ns.declarerType{ nom = MAITRES, rangement = { base = { "trainers" } }, sondes = { trainers = "maîtres" },
+  questions = { "BaseDesRecettes", "MaitresDuMetier" },
+  lire = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots[MAITRES] end,
+  exports = { { cle = "maitres", libelle = "Maîtres", description = "ce que chaque maître enseigne, prix et niveau requis",
+    donnees = function() return AzerothCommuneDB.trainers end } } }
 
 -- Les maîtres d'un métier (« Forge », les noms de métier de la base des recettes), d'après la réserve (Fabrikao, source
 -- externe, #80) : { { pnj, nom, carte, x, y, faction, services }, … } (champs comme les marchands de la base des recettes), dans
@@ -376,7 +507,7 @@ end
 -- expose l'objet patron sont comparées.
 -- ponytail: un patron en stock limité épuisé disparaît peut-être de la liste (à vérifier en jeu) : noté « patron absent » ;
 -- un patron qui se lie à la prise n'a pas d'objet dans la réserve, pas comparé.
-local function ecartsMarchand(pnj, info)
+function ns.ecartsMarchand(pnj, info)
   for cle, e in pairs(AzerothCommuneDB.ecarts) do
     if e.pnj == pnj and e.genre ~= "compétence" then AzerothCommuneDB.ecarts[cle] = nil end
   end
@@ -422,11 +553,16 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Maîtres de métier (et de classe). Les filtres « disponible / indisponible / déjà appris » du joueur
 -- cachent des lignes : on les note pour savoir si la liste est complète.
+-- Sonde : le premier service lu a un nom, une catégorie (« header » pour un en-tête, sautée) et un prix ; c'est ce que lisent
+-- la base des recettes et MaitresDuMetier. Fenêtre ouverte : pas de relevé sans contexte.
+ns.declarerSonde("maîtres", "GetTrainerServiceInfo(i) rend un nom et une catégorie (des textes), GetTrainerServiceCost(i) un prix en cuivre",
+  function(nom, categorie, prix) return nonVide(nom) and type(categorie) == "string" and type(prix) == "number" end)
 local function scanTrainer()
-  local id, info = npc()
-  local services = {}
+  local id, info = ns.pnj()
+  local services, sondee = {}, false
   for i = 1, GetNumTrainerServices() do
     local name, rank, category = GetTrainerServiceInfo(i)
+    if not sondee and category ~= "header" then sondee = true; ns.sonder("maîtres", name, category, (GetTrainerServiceCost(i))) end
     if name and category ~= "header" then
       local skill, skillRank = GetTrainerServiceSkillReq(i)
       services[#services + 1] = {
@@ -448,267 +584,6 @@ local function scanTrainer()
   ecartsMaitre(id, info)
 end
 
----------------------------------------------------------------------------------------------------
--- Marchands : tout ce qu'ils vendent, au prix que paie ce perso (remises de réputation comprises).
-local function scanMerchant()
-  local id, info = npc()
-  local items = {}
-  for i = 1, GetMerchantNumItems() do
-    local m = C_MerchantFrame.GetItemInfo(i)
-    if m then
-      local row = {
-        id = (GetMerchantItemID and GetMerchantItemID(i)) or itemIDOf(GetMerchantItemLink(i)), name = m.name, price = m.price,
-        stack = m.stackCount, limited = (m.numAvailable or -1) >= 0 and m.numAvailable or nil,
-      }
-      if m.hasExtendedCost then -- payé en objets ou en monnaie (insignes, réputation…)
-        row.cost_items = {}
-        for j = 1, GetMerchantItemCostInfo(i) do
-          local _, value, link, currency = GetMerchantItemCostItem(i, j)
-          row.cost_items[j] = { id = itemIDOf(link), currency = currency, qty = value }
-        end
-      end
-      items[#items + 1] = row
-    end
-  end
-  info.items = items
-  AzerothCommuneDB.vendors[id] = info
-  ns.noterLot("marchands")
-  ns.viderCache() -- les prix des marchands gardés le temps d'une image (Questions.lua) : plus ceux d'avant ce relevé
-  ecartsMarchand(id, info)
-end
-
----------------------------------------------------------------------------------------------------
--- Hôtel des ventes : scan complet (C_AuctionHouse.ReplicateItems). Ce qu'on sait de Forever (AuctionDB, GPL,
--- commentaires de son Scan.lua) : environ 85 000 entrées, données en ~10 s, index 0..n-1, un scan par 15 min
--- et par session (une 2e demande est ignorée), REPLICATE_ITEM_LIST_UPDATE arrive une fois avec les données
--- puis des milliers de fois pendant que les infos d'objets chargent ; itemID, quantité et prix d'achat
--- immédiat sont toujours là. Le prix d'achat immédiat vaut pour toute la pile.
--- Le scan est demandé à l'ouverture de l'HV si le dernier date de plus de 15 min ; si un autre add-on
--- (AuctionDB) l'a déjà demandé, on lit simplement les mêmes données.
--- Paliers gardés : jusqu'à couvrir 60 % de ce qui est en vente (et au moins 2 000 unités), au plus 60 prix. Les 8
--- premiers ne voyaient que la fine couche bon marché d'un marché à deux étages (le charbon : 530 unités à 4-5 pa,
--- le gros à 13 pa, le 18/11/2026) ; le Négoce lit l'échelle entière.
-local SCAN_COOLDOWN, BATCH, TIERS = 15 * 60, 2000, 60
-local ahOpen, reading, lastRequest, readAt, readI, readN = false, false, nil, nil, 0, 0 -- pas 0 : sous Wine, GetTime() part du lancement du jeu
-
-local function house() return ns.maisonHV() end
--- ponytail: un HV par royaume et faction ; les HV neutres (gobelins) se mélangent à celui de la faction.
-
--- rows : { {id, count, buyout}, … } -> { [itemID] = { min, qty, auctions, tiers = { {price, qty}, … } } }
-local function aggregate(rows)
-  local by = {}
-  for _, r in ipairs(rows) do
-    local count = (r.count and r.count > 0) and r.count or 1
-    if r.id and r.buyout and r.buyout > 0 then
-      local t = by[r.id] or {}
-      t[#t + 1] = { math.floor(r.buyout / count), count }
-      by[r.id] = t
-    end
-  end
-  local out = {}
-  for id, list in pairs(by) do
-    table.sort(list, function(a, b) return a[1] < b[1] end)
-    local total = 0
-    for _, e in ipairs(list) do total = total + e[2] end
-    local tiers, qty, cover = {}, 0, math.max(2000, total * 0.6)
-    for _, e in ipairs(list) do
-      local last = tiers[#tiers]
-      if last and last.price == e[1] then last.qty = last.qty + e[2]
-      elseif #tiers < TIERS and qty < cover then tiers[#tiers + 1] = { price = e[1], qty = e[2] } end
-      qty = qty + e[2]
-    end
-    out[id] = { min = list[1][1], qty = qty, auctions = #list, tiers = tiers }
-  end
-  return out
-end
-ns.aggregate = aggregate
-
--- L'historique (lourd) n'est pas copié quand un fournisseur le tient, frais, pour cet HV (Fournisseurs.lua) ; prix,
--- quantité, annonces et paliers que le scan vient de voir sont toujours gardés : ils font foi.
-local function historiqueFourni() return not ns.champsARelever("cours de l'HV").hist end
-
-local function readReplicate()
-  local n = C_AuctionHouse.GetNumReplicateItems()
-  local rows, i = {}, 0
-  readI, readN = 0, n
-  local function step()
-    for idx = i, math.min(i + BATCH, n) - 1 do
-      local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(idx)
-      rows[#rows + 1] = { id = itemID, count = count, buyout = buyout }
-    end
-    i = i + BATCH
-    readI, readN = math.min(i, n), n -- pour le bouton du scan
-    if i < n then return C_Timer.After(0, step) end -- 2000 entrées par frame : pas de gel
-    local items = aggregate(rows)
-    local h = house()
-    -- Historique : prix le plus bas et quantité en vente à chaque scan (les 12 derniers), pour estimer ce qui part.
-    local hist = AzerothCommuneMarket[h] and AzerothCommuneMarket[h].hist or {}
-    local stamp = time()
-    for id, it in pairs(items) do
-      local list = hist[id] or {}
-      list[#list + 1] = { stamp, it.min, it.qty }
-      while #list > 12 do table.remove(list, 1) end
-      hist[id] = list
-    end
-    for id, list in pairs(hist) do -- plus rien en vente : tout est parti (ou retiré)
-      if not items[id] and list[#list][1] ~= stamp then
-        list[#list + 1] = { stamp, nil, 0 }
-        while #list > 12 do table.remove(list, 1) end
-      end
-    end
-    AzerothCommuneMarket[h] = { scanned = ns.now(), time = stamp, auctions = n, items = items, hist = not historiqueFourni() and hist or nil }
-    -- ponytail: lot entier, un seul HV relevé en pratique ; un lot par HV si un joueur en relève plusieurs (sinon l'HV
-    -- de l'autre faction passe pour frais après un nouveau build)
-    ns.noterLot("cours de l'HV", true)
-    reading, readAt = false, GetTime()
-    print(("Azeroth Commune : hôtel des ventes lu, %d enchères. /reload pour l'écrire sur le disque."):format(n))
-    ns.signalerReleve("cours de l'HV") -- les rappels de AzerothCommune.QuandChange("Cours" ou "EtatHV")
-  end
-  step()
-end
-
--- Dépôt d'une annonce : un taux du prix de revente au marchand, avec un minimum par annonce. HV ouvert, on le mesure avec le
--- jeu (C_AuctionHouse.CalculateCommodityDeposit, durée n° 2 : 8 h sur Forever, qui a 2 h, 8 h et 24 h) : le taux sur 1 000
--- unités (le minimum n'y joue pas) et le minimum sur une seule unité d'un objet bon marché. Résultats : AzerothCommuneDB.deposit
--- = { rate24, min, checked }. Attention : rate24 est le taux pour 8 h (nom d'origine gardé dans la base) ; les autres durées
--- en sont des multiples mesurés au Journal du Négoce (AzerothCommune.Depot, Questions.lua).
-local function learnDeposit()
-  local rates, mins = {}, {}
-  for id, d in pairs(ns.VENDOR_DB or {}) do
-    local sell = d[4]
-    if sell and sell > 0 then
-      local many = C_AuctionHouse.CalculateCommodityDeposit(id, 2, 1000)
-      if many and many > 0 then
-        local rate = many / (1000 * sell)
-        rates[#rates + 1] = rate
-        local one = C_AuctionHouse.CalculateCommodityDeposit(id, 2, 1)
-        if one and one > rate * sell + 1 then mins[#mins + 1] = one end -- le minimum l'a emporté
-      end
-      if #rates >= 20 then break end
-    end
-  end
-  if #rates == 0 then return end
-  local function median(t) table.sort(t) return t[math.floor((#t + 1) / 2)] end
-  AzerothCommuneDB.deposit = { rate24 = median(rates), min = #mins > 0 and median(mins) or nil, checked = ns.now() }
-end
-
--- Sur Forever, la réponse de ReplicateItems ne descend qu'après une AUTRE requête de l'HV (30/11/2026 : demande à 23:52:57,
--- recherche cliquée à 23:53:20, réponse aussitôt). On ne redemande donc jamais le scan (une 2e demande en moins de 15 min
--- est ignorée et bloque) : on pousse la réponse par une recherche anodine (tissu de lin) toutes les 10 s pendant toute
--- l'attente. La réponse n'est prête côté serveur qu'au bout d'un temps variable (27 s le 01/12/2026, 2 min 20 le 30/11/2026) :
--- avec trois poussées à 5, 20 et 60 s, une réponse prête plus tard ne descendait jamais (01/12/2026, Auctionator retiré,
--- plus rien d'autre n'interrogeait l'HV). On l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
--- recharger (un /reload perd la réponse en route, et la demande gardée bloque la suivante 15 min).
--- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
--- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
--- La dernière demande aussi est gardée à l'heure du serveur (AzerothCommuneDB.scanDemande) : une demande restée sans
--- réponse, puis un /reload ou une reconnexion, et la suivante partait trop tôt, sans réponse non plus (29/11/2026).
-local ATTENTE, PAS = 3 * 60, 10
-local attenteDepuis -- GetTime() de la demande en attente
--- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
-local function scanLeft()
-  local left = lastRequest and SCAN_COOLDOWN - (GetTime() - lastRequest) or 0
-  local m = AzerothCommuneMarket and AzerothCommuneMarket[house()]
-  if m and m.time then left = math.max(left, SCAN_COOLDOWN - (time() - m.time)) end
-  local d = AzerothCommuneDB and AzerothCommuneDB.scanDemande
-  if d then left = math.max(left, SCAN_COOLDOWN - (time() - d)) end
-  return math.max(0, math.ceil(left))
-end
-ns.scanLeft = scanLeft
-
--- Une demande attend sa réponse : faite il y a moins de 3 min, pas lue depuis (la lecture en cours compte comme lue).
-local function enAttente()
-  return attenteDepuis and not reading and not (readAt and readAt >= attenteDepuis) and GetTime() - attenteDepuis < ATTENTE
-end
-
--- Une recherche anodine, pour faire descendre la réponse du scan en attente (voir plus haut).
-local function pousser()
-  local pret = C_AuctionHouse.IsThrottledMessageSystemReady
-  if pret and not pret() then return end -- une requête est déjà en route : elle pousse aussi, la nôtre serait jetée
-  C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
-end
-
--- Attend la réponse de la demande faite à GetTime() = depuis : une poussée toutes les 10 s jusqu'à 3 min, puis le dire.
-local function attendre(depuis)
-  attenteDepuis = depuis
-  local reste = ATTENTE - (GetTime() - depuis)
-  for s = 5, reste - 1, PAS do
-    C_Timer.After(s, function()
-      if attenteDepuis == depuis and enAttente() and ahOpen then safe("auction_push", pousser) end
-    end)
-  end
-  C_Timer.After(reste, function()
-    if attenteDepuis ~= depuis or reading or (readAt and readAt >= depuis) then return end
-    print("Azeroth Commune : pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min.")
-  end)
-end
-
-local function requestScan()
-  if scanLeft() > 0 then
-    -- Une demande d'avant un /reload, pas encore lue et de moins de 3 min : on continue de la pousser.
-    local d, m = AzerothCommuneDB.scanDemande, AzerothCommuneMarket[house()]
-    if not enAttente() and d and time() - d < ATTENTE and not (m and m.time and m.time >= d) then
-      attendre(GetTime() - (time() - d))
-    end
-    return
-  end
-  lastRequest, AzerothCommuneDB.scanDemande = GetTime(), time()
-  C_AuctionHouse.ReplicateItems()
-  print("Azeroth Commune : lecture de l'hôtel des ventes demandée, laisse-le ouvert (jusqu'à 3 min).")
-  attendre(lastRequest)
-end
-
--- Un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la seconde qui
--- suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV fermé, ou au-delà
--- de 3 min sans réponse. Privé depuis que le Négoce ne retient plus ses recherches (Negoce#80, retour en arrière) : check.lua.
-function ns.scanHVEnAttente()
-  if not ahOpen then return false end
-  return reading or enAttente() or scanLeft() == 0
-end
-
--- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
--- Bouton du scan sur l'HV, comme celui d'AuctionDB, son état dessus : 1/2 la demande (secondes d'attente du serveur),
--- 2/2 la lecture (en %), puis Recharger pour écrire le scan sur le disque (le décompte des 15 min à côté), Scanner l'HV
--- quand un nouveau scan est permis.
-local scanBtn
-local function majScanBtn()
-  local left = scanLeft()
-  local attend = enAttente() -- toute l'attente, jusqu'à 3 min
-  local decompte = ("%d:%02d"):format(math.floor(left / 60), left % 60)
-  local action
-  if reading then scanBtn:SetText(("2/2 Lecture %d %%"):format(readN > 0 and math.floor(readI * 100 / readN) or 0))
-  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - attenteDepuis))
-  elseif left == 0 then scanBtn:SetText("Scanner l'HV"); action = "scan"
-  elseif readAt then scanBtn:SetText("Recharger · " .. decompte); action = "reload" -- lu, pas encore écrit
-  else scanBtn:SetText("Scan dans " .. decompte) end
-  scanBtn.action = action
-  scanBtn:SetEnabled(action ~= nil)
-end
-local function scanButton()
-  if scanBtn or not AuctionHouseFrame then return end
-  scanBtn = CreateFrame("Button", "AzerothCommuneScanHV", AuctionHouseFrame, "UIPanelButtonTemplate")
-  scanBtn:SetSize(160, 22)
-  scanBtn:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, -2) -- à droite des onglets, place libre
-  scanBtn:SetScript("OnClick", function(b)
-    if b.action == "reload" then return ReloadUI() end
-    safe("auction_request", requestScan) majScanBtn()
-  end)
-  scanBtn:SetScript("OnEnter", function(b)
-    GameTooltip:SetOwner(b, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:SetText("Scan complet de l'hôtel des ventes")
-    GameTooltip:AddLine("Un toutes les 15 min, demandé seul à l'ouverture de l'HV. Les cours d'Azeroth Commune et du Négoce en viennent.", 1, 1, 1, true)
-    if b.action == "reload" then GameTooltip:AddLine("Scan lu : recharger l'interface l'écrit sur le disque (le chrono est celui du prochain scan).", 0.4, 1, 0.4, true) end
-    GameTooltip:Show()
-  end)
-  scanBtn:SetScript("OnLeave", GameTooltip_Hide)
-  local acc = 1
-  scanBtn:SetScript("OnUpdate", function(_, dt) -- chaque seconde, chaque image pendant la lecture
-    acc = acc + dt
-    if reading or acc >= 1 then acc = 0; majScanBtn() end
-  end)
-  majScanBtn()
-end
-ns.scanButton = scanButton
 
 ---------------------------------------------------------------------------------------------------
 -- Ces événements arrivent en rafale : un seul scan, une demi-seconde après le dernier.
@@ -730,27 +605,18 @@ function ns.retryTrade() -- liste pas encore à jour : jusqu'à 4 nouveaux essai
   if retries <= 4 then C_Timer.After(0.6, queueTrade) end
 end
 
-local f = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "CRAFT_SHOW", "CRAFT_UPDATE",
-  "TRAINER_SHOW", "TRAINER_UPDATE", "MERCHANT_SHOW", "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-  "REPLICATE_ITEM_LIST_UPDATE" }) do
-  pcall(f.RegisterEvent, f, e)
-end
-
 -- Le type de données que relève chaque fenêtre : rien n'est lu sans souscription à ce type (Souscriptions.lua). Les recettes
--- passent par queueTrade (recettes connues, ou base des recettes seule) et ns.run, qui vérifient eux-mêmes.
+-- passent par queueTrade (recettes connues, ou base des recettes seule) et ns.run, qui vérifient eux-mêmes. La fin d'un combat
+-- reprend le relevé sans fenêtre en pause (PLAYER_REGEN_ENABLED, demandé par lui).
 -- ponytail: la fenêtre « Craft » de vanilla (scanCraft) ne relève que sous « recettes connues » ; Forever ne l'a plus.
-local TYPE_DE = { TRAINER_SHOW = "maîtres de métier", TRAINER_UPDATE = "maîtres de métier", MERCHANT_SHOW = "marchands",
-  MERCHANT_UPDATE = "marchands", AUCTION_HOUSE_SHOW = "cours de l'HV",
-  REPLICATE_ITEM_LIST_UPDATE = "cours de l'HV" }
-
-f:SetScript("OnEvent", function(_, event)
-  -- diagnostic : la dernière fois que chaque événement est arrivé (pour savoir si une fenêtre a bien été vue)
-  AzerothCommuneDB.events = AzerothCommuneDB.events or {}
-  AzerothCommuneDB.events[event] = ns.now()
-  if TYPE_DE[event] and not ns.souscrit(TYPE_DE[event]) then return end
+cadreRecettes = ns.ecouter({ "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
+  "CRAFT_SHOW", "CRAFT_UPDATE", "TRAINER_SHOW", "TRAINER_UPDATE" }, function(event)
   if event == "PLAYER_LOGIN" then
     C_Timer.After(5, function() safe("recipes_login", scanKnownRecipes) end)
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    local r = reprise
+    reprise = nil
+    if r then r() end
   elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
     retries = 0
     queueTrade()
@@ -758,27 +624,42 @@ f:SetScript("OnEvent", function(_, event)
     ns.run("recipes", function(c) local releve = scanCraft(c); return c.recipes, releve end)
   elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
     safe("trainer", scanTrainer)
-  elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
-    safe("merchant", scanMerchant)
-  elseif event == "AUCTION_HOUSE_SHOW" then
-    ahOpen = true
-    safe("auction_button", scanButton)
-    C_Timer.After(1, function() if ahOpen then safe("auction_request", requestScan) end end) -- l'HV prêt avant la demande
-    C_Timer.After(2, function() safe("auction_deposit", learnDeposit) end)
-  elseif event == "AUCTION_HOUSE_CLOSED" then
-    ahOpen = false
-  elseif event == "REPLICATE_ITEM_LIST_UPDATE" and ahOpen and not reading then
-    -- une lecture par scan : les milliers d'événements suivants (infos d'objets qui chargent) sont ignorés
-    if readAt and GetTime() - readAt < SCAN_COOLDOWN then return end
-    reading = true
-    safe("auction_read", readReplicate)
   end
-end)
+end, { TRAINER_SHOW = MAITRES, TRAINER_UPDATE = MAITRES })
 
-function ns.commerceStatus()
-  local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
-  local m = AzerothCommuneMarket[house()]
-  return ("Recettes : %d. Maîtres : %d. Marchands : %d. Hôtel des ventes : %s."):format(
-    count(AzerothCommuneDB.recipes), count(AzerothCommuneDB.trainers), count(AzerothCommuneDB.vendors),
-    m and (count(m.items) .. " objets, scan du " .. m.scanned) or "pas encore scanné (ouvre l'HV)")
+---------------------------------------------------------------------------------------------------
+-- Les questions (ADR 0005 de l'atelier, #128) ; MaitresDuMetier et Ecarts plus haut, Metiers dans Personnage.lua.
+
+-- Mes personnages qui connaissent la recette (clé de la base des recettes), le connecté d'abord, puis par nom.
+function lib.QuiSaitFabriquer(cle)
+  ns.poser("QuiSaitFabriquer")
+  local out = {}
+  for guid, c in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do
+    for _, m in pairs(c.recipes or {}) do
+      if type(m.known) == "table" and m.known[cle] ~= nil then out[#out + 1] = guid break end
+    end
+  end
+  return ns.trierPersos(out)
+end
+
+-- La base des recettes, rendue entière (vraie table, lecture seule par contrat), est gardée par le socle
+-- jusqu'au prochain relevé qui la change (plus haut) ; poser la question souscrit aussi aux maîtres de métier, dont vient
+-- prix_maitre. Les noms des objets des recettes vues (le produit, les composants), quand rien ne les connaît, sont demandés au
+-- serveur, une fois par recette et par session, parcourus une fois par base : la demande que Composants et Handshake faisaient
+-- chacun.
+local nomsDemandes, parcourue = {}, nil -- [clé] = true ; la base déjà parcourue
+function lib.BaseDesRecettes()
+  ns.poser("BaseDesRecettes")
+  local d = (ns.lire["base des recettes"]())
+  if d ~= parcourue then
+    parcourue = d
+    for k, r in pairs(d or {}) do
+      if not r.provenance and not nomsDemandes[k] then -- une recette vue (la réserve est marquée par sa provenance)
+        nomsDemandes[k] = true
+        if r.output then ns.demanderNom(r.output) end
+        for _, rg in ipairs(r.reagents or {}) do if rg.id then ns.demanderNom(rg.id) end end
+      end
+    end
+  end
+  return d and next(d) and d or nil
 end

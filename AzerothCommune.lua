@@ -14,25 +14,25 @@
 --   AC.Inventaire(guid)        -> { [itemID] = { sacs, banque, courrier, equipe } } (des nombres, 0 sans) ; le connecté : ses
 --                                 sacs lus à l'instant ; le reste, et les autres personnages, au dernier relevé (la banque à la
 --                                 dernière visite, le courrier à la dernière boîte ouverte, complété des achats à l'HV et des
---                                 lettres envoyées) ; nil pour un autre personnage jamais relevé (Questions.lua).
+--                                 lettres envoyées) ; nil pour un autre personnage jamais relevé (Personnage.lua).
 --   AC.Metiers(guid)           -> { [métier] = { rang, max, connues } } : le rang et le plafond, le meilleur des deux relevés
 --                                 (« métiers et compétences », fenêtre du métier) ; connues = { [clé de recette] = true }, nil quand
 --                                 aucune recette de ce métier n'est relevée (fenêtre jamais ouverte, et rien trouvé sans elle) ;
---                                 nil pour un personnage jamais relevé (Questions.lua).
+--                                 nil pour un personnage jamais relevé (Personnage.lua).
 --   AC.QuiSaitFabriquer(clé)   -> { GUID, … } : mes personnages qui connaissent cette recette, le connecté d'abord, puis par nom ;
---                                 {} sans personne (Questions.lua).
+--                                 {} sans personne (Recettes.lua).
 --   AC.Cours(id)               -> { min, qty, tiers = { { price, qty }, … } } : la ligne de ton HV, celle du dernier scan du
 --                                 socle (absent de ce scan : { qty = 0 }, plus en vente), à défaut celle d'un fournisseur
---                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (Questions.lua).
+--                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (HV.lua).
 --   AC.EtatHV()                -> { scan, fournisseur } : la date lisible du dernier scan du socle pour ton HV (nil sans), le
---                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (Questions.lua).
+--                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (HV.lua).
 --   AC.PrixAchat(id, qty)      -> coût, source (« marchand » ou « HV »), partiel : le prix d'achat (langage commun), au moins
 --                                 cher entre les marchands (payé en or, hors stock limité) et l'HV (palier par palier au dernier
 --                                 scan, le reste au dernier palier si l'HV n'en a pas assez : partiel) ; nil si ni marchand ni HV
---                                 (Questions.lua).
+--                                 (HV.lua).
 --   AC.Depot(id, qty, durée)   -> le dépôt d'une annonce, en cuivre : prix de revente × taux mesuré à l'HV (pour 8 h ; 20 % tant
 --                                 qu'il n'est pas mesuré) × facteur de la durée × quantité, au moins le minimum mesuré (1 pc sans) ;
---                                 durée en heures, 2, 8 (sans durée) ou 24 ; nil pour une autre (Questions.lua).
+--                                 durée en heures, 2, 8 (sans durée) ou 24 ; nil pour une autre (HV.lua).
 --   AC.Personnage(guid)        -> { guid, nom, niveau, faction } : le connecté lu dans le jeu, un autre de mes personnages
 --                                 d'après sa fiche (écrite à chacune de ses connexions) ; nil sinon. Ne souscrit à rien.
 --   AC.Personnages()           -> { Personnage, … } : mes personnages relevés, le connecté d'abord, puis par nom.
@@ -40,26 +40,26 @@
 --                                 (« Prénom », « Prénom Nom », « Prénom-Royaume », sans casse) ; nil sinon.
 --   AC.Objet(id)               -> { nom, lien, prixRevente } : chaque champ du relevé, à défaut du catalogue extrait du client, à
 --                                 défaut du cache du jeu ; un objet sans lien est demandé au serveur et retenu pour la session ;
---                                 nil quand rien n'en connaît le nom (Interface.lua).
---   AC.NomObjet(id)            -> le lien de l'objet, à défaut son nom, à défaut « objet <id> » (d'après AC.Objet ; Interface.lua).
+--                                 nil quand rien n'en connaît le nom (Objets.lua).
+--   AC.NomObjet(id)            -> le lien de l'objet, à défaut son nom, à défaut « objet <id> » (d'après AC.Objet ; Objets.lua).
 --   AC.TrouverObjet(texte)     -> l'ID d'après un lien, un ID ou le nom exact d'un objet (sans casse : relevé, catalogue, ou
 --                                 arrivé du serveur pendant la session), à défaut le nom d'une recette (son produit) ; nil sinon
---                                 (Interface.lua).
+--                                 (Objets.lua).
 --   AC.ChercherObjets(texte, max) -> { { id, name, fabricable }, … } : les objets dont le nom contient texte (2 lettres au
 --                                 moins, 8 par défaut), parmi les objets (relevés, puis le catalogue extrait du client) et ceux que
 --                                 fabrique la base des recettes ; fabricables d'abord, puis ceux qui commencent par texte
---                                 (Interface.lua).
+--                                 (Objets.lua).
 --   AC.BaseDesRecettes()       -> { [clé] = recette } (forme : « base des recettes », plus bas) ; nil vide. La même table tant
 --                                 qu'aucun relevé ne la change (fenêtre de métier, maître) ; souscrit aussi aux maîtres de
 --                                 métier, d'où vient prix_maitre. Les noms des objets des recettes vues sont demandés au serveur
---                                 s'ils manquent (Questions.lua).
---   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Questions.lua).
+--                                 s'ils manquent (Recettes.lua).
+--   AC.BaseDesQuetes()         -> { [questID] = quête } (forme : « base des quêtes », plus bas) ; nil sans (Quetes.lua).
 --   AC.MaitresDuMetier(métier) -> maîtres, lot : { { pnj, nom, carte, x, y, faction, services = { { nom, competence, prix,
 --                                 objet, niveau }, … } }, … } : les maîtres de la réserve (Fabrikao) ; services : ce que chacun,
 --                                 relevé en jeu, enseigne dans ce métier (nil s'il n'est pas relevé) ; nil pour un métier sans
---                                 maître connu (Commerce.lua).
+--                                 maître connu (Recettes.lua).
 --   AC.QuandChange(question, fn) : fn(question) après chaque relevé qui change ses réponses : « Metiers » (gain de compétence),
---                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (Questions.lua).
+--                                 « Cours » et « EtatHV » (scan de l'HV lu) ; nil, raison pour une autre question (AzerothCommune.lua).
 -- Signaux (un signal, pas un relevé : appelés que le type soit souscrit ou non) :
 --   AC:QuandAchatHV(fn)        : fn(id, quantité, prix total en cuivre, GUID du perso) à chaque achat immédiat confirmé à l'HV,
 --                                 quel que soit le chemin ; le courrier relevé s'en complète aussi (Achats.lua, #116).
@@ -85,7 +85,7 @@
 -- absent » (le marchand ne vend pas le patron annoncé), « marchand inconnu » (il le vend, la réserve ne le dit pas) : pour
 -- ces deux-là, attendu et vu sont « en vente » ou « absent » ; un écart que la réserve en cours a réglé n'est plus rendu ;
 -- recette : sa clé dans la base des recettes ; patron : l'objet patron de la réserve ; date : le dernier relevé qui l'a vu
--- (Commerce.lua).
+-- (Recettes.lua).
 -- État de combat (Combat.lua, ADR 0003 de l'atelier) : AC:Suivre(lecture, fn), AC:PVDuFamilier(courbe).
 --
 -- Forme de la base des recettes : { [clé] = { profession, name, output (nil : enchantement), reagents, made_min, made_max,
@@ -107,7 +107,7 @@
 --   réserve, #71 : les outils demandés, du client, { { nom, objets = { objet qui convient, … } }, … } ; nil sans), prix_maitre
 --   (cuivre, d'un maître relevé), provenance } }. Les recettes vues sur tous les persos (relevé direct, sans champ
 --   provenance), la réserve extraite du client (provenance « extrait du client ») pour les objets qu'aucune recette vue ne
---   fabrique (Commerce.lua). Les maîtres de métier relevés passent devant les deux (#72) : une recette qu'un maître enseigne
+--   fabrique (Recettes.lua). Les maîtres de métier relevés passent devant les deux (#72) : une recette qu'un maître enseigne
 --   (rapprochée par l'objet enseigné, sinon par le nom, dans le métier du service) prend sa compétence demandée en level,
 --   source « maître », source_provenance et level_provenance « relevé direct » et prix_maitre ; les autres gardent les
 --   valeurs de la réserve.
@@ -121,14 +121,23 @@
 --   plus, nil quand vides } (nil sans objet) } } ; listes de questID, nil quand vides. Deux provenances, jamais mélangées :
 --   QuestieDB en direct quand il est installé et accepte notre contrat (QuetesQuestieDB.lua, la faction du perso connecté,
 --   noms dans la langue du client) ; sinon la réserve (QuetesReserve.lua, la sortie du même convertisseur, pour la faction du
---   perso) ; rien sans souscription (Souscriptions.lua).
+--   perso) ; rien sans souscription (Quetes.lua).
 local _, ns = ...
 AzerothCommune = {}
 local lib = AzerothCommune
 
--- Les accesseurs privés de la base, un par type de données (Souscriptions.lua, Commerce.lua) : ns.lire[type]() rend les
+-- Les accesseurs privés de la base, un par type de données (remplis par ns.declarerType) : ns.lire[type]() rend les
 -- données et leur lot. Lecture seule : ce sont les tables de la base. Les questions passent par eux.
 ns.lire = {}
+
+-- La date d'un relevé, « AAAA-MM-JJ hh:mm:ss » (lots, fiches, événements vus).
+function ns.now() return date("%Y-%m-%d %H:%M:%S") end
+
+-- Lance fn sous pcall ; son erreur, ou rien, est notée dans AzerothCommuneDB.errors[nom] (/ac, export « erreurs »).
+function ns.safe(nom, fn, ...)
+  local ok, err = pcall(fn, ...)
+  AzerothCommuneDB.errors[nom] = (not ok) and tostring(err) or nil
+end
 
 -- Provenance d'un lot, du plus fiable au moins fiable (CONTEXT-MAP de l'atelier) : notre add-on via l'API en jeu, les
 -- fichiers du client lus hors jeu, un autre add-on installé, une base tierce hors du jeu.
@@ -240,7 +249,7 @@ end
 
 local function nonVide(v) return type(v) == "string" and v ~= "" end
 
--- Le build du client, un nombre (2e retour de GetBuildInfo, « 64000 ») : ns.build(), le lot de chaque relevé (Base.lua).
+-- Le build du client, un nombre (2e retour de GetBuildInfo, « 64000 ») : ns.build(), le lot de chaque relevé (Souscriptions.lua).
 local build = releve("build", "le 2e retour de GetBuildInfo() est un numéro de build",
   function(b) return tonumber(b) ~= nil end, function() return (select(2, GetBuildInfo())) end)
 function ns.build() return tonumber(build()) end
@@ -269,11 +278,8 @@ local monGUID = releve("GUID", "UnitGUID(\"player\") est de la forme Player-…"
 local monNom = releve("nom", "UnitName(\"player\") rend un prénom puis un nom de famille (Forever)",
   function(prenom, nom) return nonVide(prenom) and nonVide(nom) end, function() return UnitName("player") end)
 
----------------------------------------------------------------------------------------------------
--- Personnage (CONTEXT-MAP de l'atelier) : identifié par son GUID (UnitGUID), unique, fourni par le serveur, qui survit à
--- un renommage ; son nom, « Prénom Nom » sur Forever, sert à l'afficher et à lui chuchoter (LibCommune#35).
--- Sur Forever, le 2e retour de UnitName, UnitFullName et GetUnitName(unité, true) est le NOM DE FAMILLE, pas le royaume
--- (/handshake noms en jeu, 20/11/2026).
+ns.monGUID, ns.monNom = monGUID, monNom -- Personnage.lua
+
 
 -- À qui adresser un chuchotement : « Prénom Nom », la forme que le serveur accepte et qu'il donne comme expéditeur d'un
 -- message d'add-on (au prénom seul : « Aucun joueur nommé 'Belegard' », 21/11/2026). Un « -Royaume » est retiré : Forever
@@ -284,229 +290,36 @@ function lib.Destinataire(nom)
   return nom:match("^([^%-]+)%-[^%-]+$") or nom
 end
 
--- { guid, nom, niveau, faction } du personnage connecté (guid nil ou le sien), lu dans le jeu, ou d'un personnage du joueur
--- dont la base a la fiche (écrite à chaque connexion de ce personnage : Base.lua) ; nil sinon. Pas une question à types : la
--- fiche est écrite sans souscription.
--- ponytail: pas de GetPlayerInfoByGUID pour un autre joueur (forme de ses retours pas relevée sur Forever) ; à ajouter
--- quand un add-on aura besoin du nom d'un autre joueur par son GUID.
-local function perso(guid)
-  local moi = monGUID()
-  if guid == nil or guid == moi then
-    local prenom, nomDeFamille = monNom()
-    -- ponytail: UnitLevel est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
-    return { guid = moi, nom = (nomDeFamille and nomDeFamille ~= "") and (prenom .. " " .. nomDeFamille) or prenom,
-      niveau = UnitLevel and UnitLevel("player") or nil, faction = lib.Faction() }
-  end
-  return ns.personnage(guid)
-end
-ns.monGUID = monGUID
-lib.Personnage = perso
 
--- Range une liste de GUID : le connecté d'abord, puis par nom (celui de la fiche), puis par GUID.
-function ns.trierPersos(guids)
-  local moi, chars = monGUID(), AzerothCommuneDB and AzerothCommuneDB.chars or {}
-  local function nom(g) return chars[g] and chars[g].nom or "" end
-  table.sort(guids, function(a, b)
-    if (a == moi) ~= (b == moi) then return a == moi end
-    if nom(a) ~= nom(b) then return nom(a) < nom(b) end
-    return a < b
-  end)
-  return guids
-end
 
--- Mes personnages relevés (ceux dont la base a la fiche), le connecté d'abord (toujours là), puis par nom.
-function lib.Personnages()
-  local guids, moi = {}, monGUID()
-  if moi then guids[1] = moi end
-  for g in pairs(AzerothCommuneDB and AzerothCommuneDB.chars or {}) do if g ~= moi then guids[#guids + 1] = g end end
-  local out = {}
-  for _, g in ipairs(ns.trierPersos(guids)) do out[#out + 1] = perso(g) end
-  return out
-end
-
--- Le GUID de celui de mes personnages relevés, du même royaume, que désigne le nom saisi ou reçu : « Prénom », « Prénom
--- Nom » ou « Prénom-Royaume », sans égard à la casse (la règle des lettres envoyées, Lettres.lua, rendue publique).
--- ponytail: le prénom seul désigne le premier personnage trouvé qui le porte (deux « Prénom » de noms de famille
--- différents : saisir le nom entier) ; string.lower ignore les majuscules accentuées (« élo » ne trouve pas « Élo »).
-function lib.MonPersonnage(saisi)
-  if type(saisi) ~= "string" or not AzerothCommuneDB then return nil end
-  saisi = lib.Destinataire(saisi):lower():match("^%s*(.-)%s*$")
-  local royaume = lib.Royaume()
-  for guid, c in pairs(AzerothCommuneDB.chars or {}) do
-    local nom = type(c.nom) == "string" and c.nom:lower()
-    if nom and guid:match("^Player%-(%d+)%-") == royaume and (saisi == nom or saisi == nom:match("^%S+")) then return guid end
-  end
-end
-
----------------------------------------------------------------------------------------------------
--- Relevé des recettes connues, dans la fenêtre de métier ouverte (API moderne C_TradeSkillUI de Forever) : toutes
--- les recettes du métier, apprises ou non, avec produit et composants. La base sauvegarde ce qu'il rend (Commerce.lua). Rend
--- { metier, rang, max, connues = { [clé] = difficulté }, recettes = { [clé] = … }, total, illisibles, premiereErreur }, ou
--- nil, raison (et le métier pour « liste vide »).
-local DIFFICULTE = { [0] = "optimal", [1] = "medium", [2] = "easy", [3] = "trivial" } -- Enum.TradeskillRelativeDifficulty
-
--- Sonde : la fiche de la première recette lisible (relevé en masse) a un nom, un produit (sauf un enchantement) et des
--- composants. Fenêtre de métier ouverte : pas de relevé sans contexte, RelancerSondes la saute.
--- ponytail: une liste vide n'est pas rouge : c'est l'état passager juste après l'ouverture (TRADE_SKILL_LIST_UPDATE
--- suit) ; une liste toujours vide ne se verrait qu'à « pas encore vue ». La sonder si ce cas arrive.
-ns.declarerSonde("recettes", "la fiche d'une recette (GetRecipeInfo, GetRecipeSchematic) porte un nom, un produit (sauf un enchantement) et ses composants",
-  function(nom, produit, composants, enchant)
-    return nonVide(nom) and (type(produit) == "number" or enchant == true) and type(composants) == "number" and composants > 0
-  end)
-
-function ns.releverRecettes()
-  local T = C_TradeSkillUI
-  local p = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-  local metier = p and p.professionName
-  if not metier or metier == "" then return nil, "pas de métier ouvert" end
-  -- Pièges vus dans Mastercraft : une fenêtre liée (le métier d'un autre joueur) ou d'un PNJ n'est pas à nous ; et
-  -- juste après l'ouverture, la liste peut encore être celle du métier précédent.
-  if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
-    or (T.IsNPCCrafting and T.IsNPCCrafting()) then return nil, "métier d'un autre" end
-  -- GetAllRecipeIDs (non documentée, utilisée par DataStore sur ce client) ignore filtres et en-têtes repliés.
-  local liste = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or T.GetFilteredRecipeIDs()
-  if liste and liste[1] and T.GetProfessionInfoByRecipeID then
-    local owner = T.GetProfessionInfoByRecipeID(liste[1])
-    if owner and owner.professionName ~= metier and owner.parentProfessionName ~= metier then return nil, "liste pas à jour" end
-  end
-  if not liste or #liste == 0 then return nil, "liste vide", metier end -- TRADE_SKILL_LIST_UPDATE suivra
-  local r = { metier = metier, rang = p.skillLevel, max = p.maxSkillLevel, connues = {}, recettes = {}, total = #liste, illisibles = 0 }
-  local sondee = false
-  for _, id in ipairs(liste) do
-    -- une recette qui fait planter l'API ne doit pas faire perdre tout le métier
-    local ok, err = pcall(function()
-      local info = T.GetRecipeInfo(id)
-      if not info or info.isDummyRecipe then return end
-      local s = T.GetRecipeSchematic(id, false)
-      local composants = {}
-      for _, slot in ipairs(s and s.reagentSlotSchematics or {}) do
-        local rg = slot.reagents and slot.reagents[1]
-        local base = not Enum.CraftingReagentType or slot.reagentType == nil or slot.reagentType == Enum.CraftingReagentType.Basic
-        if rg and base and slot.required ~= false then -- composants de base seulement (pas les optionnels)
-          composants[#composants + 1] = { id = rg.itemID, currency = rg.currencyID, qty = slot.quantityRequired }
-        end
-      end
-      if not sondee then
-        sondee = true
-        sonder("recettes", info.name, s and s.outputItemID, #composants, info.isEnchantingRecipe)
-      end
-      r.recettes[id] = {
-        profession = metier, name = info.name, output = s and s.outputItemID, reagents = composants,
-        made_min = s and s.quantityMin, made_max = s and s.quantityMax ~= s.quantityMin and s.quantityMax or nil,
-        enchant = info.isEnchantingRecipe or nil, icon = info.icon,
-      }
-      if info.learned then r.connues[id] = DIFFICULTE[info.relativeDifficulty] or info.relativeDifficulty or true end
-    end)
-    if not ok then r.illisibles, r.premiereErreur = r.illisibles + 1, r.premiereErreur or (id .. " : " .. tostring(err)) end
-  end
-  return r
-end
-
--- Range un relevé de la fenêtre (r) dans metiers = { [métier] = { rank, max, known } } : sa liste prime ; une recette
--- connue qu'elle ne liste pas du tout (trouvée sans fenêtre) reste. Rend l'entrée du métier.
-function ns.rangerRecettes(metiers, r)
-  for id, v in pairs(metiers[r.metier] and metiers[r.metier].known or {}) do
-    if type(id) == "number" and not r.recettes[id] then r.connues[id] = v end -- clé « Métier:Nom » : ancien relevé, pas reprise
-  end
-  metiers[r.metier] = { rank = r.rang, max = r.max, known = r.connues }
-  return metiers[r.metier]
-end
-
----------------------------------------------------------------------------------------------------
--- Relevé des recettes connues sans la fenêtre : sur Forever, IsPlayerSpell(ID du sort de la recette) dit vrai pour une
--- recette connue (idée vue dans Mastercraft, dont le code n'est pas repris). Pour chaque métier du personnage, interroge
--- les recettes candidates (recettes = { [ID] = { profession, … } } : la base passe les recettes vues et la réserve,
--- Commerce.lua). PAR_IMAGE par image, jamais en combat (reprise à la fin du combat). Fusionne dans
--- metiers = { [métier] = { rank, max, known } } : ajoute les connues qui manquent (true), ne retire rien, garde la
--- difficulté lue en fenêtre. fini() une fois tout interrogé.
-local PAR_IMAGE = 60
--- Le cadre du socle : à la connexion (tous les add-ons chargés), les sondes sont relancées, une sonde rouge prévient
--- tout de suite ; à la fin d'un combat, le relevé sans fenêtre en pause reprend.
-local cadre, reprise = CreateFrame("Frame"), nil
+-- Le cadre du socle : à la connexion (tous les add-ons chargés), les sondes sont relancées, une sonde rouge prévient tout de
+-- suite.
+local cadre = CreateFrame("Frame")
 pcall(cadre.RegisterEvent, cadre, "PLAYER_LOGIN")
-cadre:SetScript("OnEvent", function(_, evenement)
-  if evenement == "PLAYER_LOGIN" then lib.RelancerSondes() return end
-  local r = reprise -- PLAYER_REGEN_ENABLED
-  reprise = nil
-  if r then r() end
-end)
+cadre:SetScript("OnEvent", function() lib.RelancerSondes() end)
 
-function ns.releverRecettesSansFenetre(metiers, recettes, fini)
-  if not (IsPlayerSpell and GetProfessions) then return nil, "API absente" end
-  local miens = {}
-  for _, index in pairs({ GetProfessions() }) do -- des index, avec des trous
-    local nom, _, rang, max = GetProfessionInfo(index)
-    if nom then miens[nom] = { rang, max } end
-  end
-  local file, vu = {}, {}
-  local function candidate(id, metier)
-    if type(id) == "number" and miens[metier] and not vu[id] then vu[id], file[#file + 1] = true, { id, metier } end
-  end
-  -- ponytail: un métier se reconnaît à son nom ; une recette sous un nom d'une autre langue que le client ne sert pas.
-  for id, rec in pairs(recettes or {}) do candidate(id, type(rec) == "table" and rec.profession) end
-  local i = 0
-  local function image()
-    if InCombatLockdown() then
-      reprise = image -- ponytail: un seul relevé en pause à la fois (il n'y en a qu'un par session)
-      pcall(cadre.RegisterEvent, cadre, "PLAYER_REGEN_ENABLED")
-      return
-    end
-    for _ = 1, PAR_IMAGE do
-      i = i + 1
-      local c = file[i]
-      if not c then if fini then fini() end return end
-      local ok, connue = pcall(IsPlayerSpell, c[1]) -- un ID que ce client ignore n'arrête pas le relevé
-      if ok and connue then
-        local m = metiers[c[2]] or { known = {} }
-        metiers[c[2]], m.rank, m.max = m, miens[c[2]][1], miens[c[2]][2]
-        m.known[c[1]] = m.known[c[1]] or true
-      end
-    end
-    C_Timer.After(0, image)
-  end
-  image()
-  return true
+-- L'ID d'un objet dans son lien (« |Hitem:2589:… »), nil sans.
+function ns.itemIDOf(link) return tonumber(link and link:match("item:(%d+)")) end
+
+-- Le PNJ de la fenêtre ouverte (maître, marchand) : son ID (6e champ du GUID « Creature-0-…-npcID-… ») et où on l'a vu.
+function ns.pnj()
+  local guid = UnitGUID("npc")
+  local id = guid and tonumber((select(6, strsplit("-", guid))))
+  local map = C_Map.GetBestMapForUnit("player")
+  local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+  local x, y = nil, nil
+  if pos then x, y = pos:GetXY() end
+  return id or UnitName("npc"), {
+    name = UnitName("npc"), zone = GetZoneText(), subzone = GetSubZoneText(), map = map,
+    x = x and math.floor(x * 1000) / 10, y = y and math.floor(y * 1000) / 10,
+    faction = lib.Faction(), seen = ns.now(),
+  }
 end
 
 ---------------------------------------------------------------------------------------------------
--- Conteneurs d'Enum.BagIndex dont le nom passe le filtre (sacs, banque, onglets : ce que ce client a), lus à l'instant :
--- { [nom] = { size, items = { { id, count, link }, … } } }. Seule lecture des sacs : la base (sacs : lib.EstSac, banque :
--- ns.estBanque) et Be a Good Pal passent par elle. Sondes : le premier conteneur lu et le premier objet vu (relevé en masse).
-ns.declarerSonde("emplacements d'un conteneur", "C_Container.GetContainerNumSlots(sac) rend un nombre d'emplacements",
-  function(n) return type(n) == "number" end, function() lib.Conteneurs(lib.EstSac) end)
-ns.declarerSonde("objet d'un conteneur", "C_Container.GetContainerItemInfo rend, pour un objet présent, son itemID et son lien",
-  function(id, lien) return type(id) == "number" and type(lien) == "string" and lien:match("item:(%d+)") == tostring(id) end,
-  function() lib.Conteneurs(lib.EstSac) end)
-
-function lib.Conteneurs(garder)
-  local out, vus, sondeTaille, sondeObjet = {}, {}, true, true
-  for nom, sac in pairs(Enum.BagIndex or {}) do
-    if garder(nom) and not vus[sac] then
-      vus[sac] = true
-      local taille = C_Container.GetContainerNumSlots(sac)
-      if sondeTaille then sondeTaille = false; sonder("emplacements d'un conteneur", taille) end
-      if taille and taille > 0 then
-        local items = {}
-        for slot = 1, taille do
-          local it = C_Container.GetContainerItemInfo(sac, slot)
-          if it then
-            if sondeObjet then sondeObjet = false; sonder("objet d'un conteneur", it.itemID, it.hyperlink) end
-            items[#items + 1] = { id = it.itemID, count = it.stackCount, link = it.hyperlink }
-          end
-        end
-        out[nom] = { size = taille, items = items }
-      end
-    end
-  end
-  return out
-end
-function lib.EstSac(n) return n == "Backpack" or n == "Keyring" or n == "ReagentBag" or n:find("^Bag_") ~= nil end
-function ns.estBanque(n) return n:find("[Bb]ank") ~= nil end
-
----------------------------------------------------------------------------------------------------
--- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (Commerce.lua),
--- « métiers et compétences » sur un gain de compétence (Base.lua, #69). Rappelle les fonctions des questions de ce type
--- (AC.QuandChange, Questions.lua : ns.rappels). Un rappel qui plante ne prive pas les autres ni le relevé (erreur rendue au
+-- Signal « type relevé à nouveau », appelé par le relevé lui-même : « cours de l'HV » après chaque scan (HV.lua),
+-- « métiers et compétences » sur un gain de compétence (Personnage.lua, #69). Rappelle les fonctions des questions de ce type
+-- (AC.QuandChange, plus bas : ns.rappels). Un rappel qui plante ne prive pas les autres ni le relevé (erreur rendue au
 -- gestionnaire du jeu).
 -- ponytail: seuls ces deux types signalent ; un autre appellera ns.signalerReleve au bout de son relevé quand une question
 -- en aura besoin.
@@ -520,9 +333,20 @@ function ns.signalerReleve(typeDeDonnees)
   end
 end
 
+-- Rappels : fn(question) après chaque relevé qui change les réponses de la question (le signal du type relevé,
+-- ns.signalerReleve). ponytail: seuls ces deux relevés signalent ; un autre type signalera quand une question en aura besoin.
+function lib.QuandChange(question, fn)
+  local t = ns.signalDe[question] -- rempli par les déclarations de types (quandChange)
+  if not t then return nil, "pas de rappel pour cette question" end
+  ns.poser(question) -- sans souscription, rien ne serait relevé, donc jamais rappelé
+  ns.rappels[t] = ns.rappels[t] or {}
+  table.insert(ns.rappels[t], function() fn(question) end)
+  return true
+end
+
 -- Le cache des questions (#128) : une table qui ne vaut que le temps d'une image (même GetTime()), vidée aussi à chaque relevé
--- (ns.signalerReleve, marchand vu : Commerce.lua) ; les lignes de l'HV et les prix des marchands y sont gardés, pour qu'un calcul
--- demande mille prix sans saccade (Questions.lua). ns.indexObjets (la recherche d'objets, Interface.lua) part avec lui.
+-- (ns.signalerReleve, marchand vu : Marchands.lua) ; les lignes de l'HV et les prix des marchands y sont gardés, pour qu'un calcul
+-- demande mille prix sans saccade (HV.lua, Marchands.lua). ns.indexObjets (la recherche d'objets, Objets.lua) part avec lui.
 local image, imageDe = {}, nil
 function ns.image()
   local t = GetTime()
@@ -531,25 +355,75 @@ function ns.image()
 end
 function ns.viderCache() image, imageDe, ns.indexObjets = {}, nil, nil end
 
--- Souscription implicite (ADR 0005 de l'atelier) : les types de données que sert chaque question. ns.poser(question), au
+---------------------------------------------------------------------------------------------------
+-- Les types de données (#131) : chaque module (Personnage, Recettes, Marchands, HV, Objets, Quêtes) déclare les siens, une
+-- simple table, et la déclaration remplit les tables du noyau :
+--   ns.declarerType{ nom, rangement, sondes, lire, questions, quandChange, exports }
+--   nom         : le type, l'unité de souscription (« cours de l'HV ») ;
+--   rangement   : où il range ce qu'il relève : { persos = { champ de chaque perso, … } (AzerothCommuneDB.chars[GUID][champ]),
+--                 base = { champ de AzerothCommuneDB, … }, sv = « une SavedVariable entière » } ({} : rien de relevé) ;
+--   sondes      : { [relevé] = nom de sa sonde } : chaque champ du rangement (et sa SavedVariable) a la sienne (check.lua le
+--                 vérifie) ;
+--   lire        : l'accesseur privé, ns.lire[nom]() -> données, lot ;
+--   questions   : les questions qui ont besoin de ce type (les poser y souscrit : ns.poser) ;
+--   quandChange : les questions que rappelle AC.QuandChange après un relevé de ce type (ns.signalerReleve) ;
+--   exports     : ses exports (/ac export, AzerothCommune.Exports), dans l'ordre.
+ns.types, ns.rangement, ns.typeDuChamp, ns.signalDe, ns.exportsSocle = {}, {}, {}, {}, {}
+local TYPES_DE = {} -- [question] = { type, … }
+function ns.declarerType(t)
+  local r = t.rangement or {}
+  ns.types[#ns.types + 1], ns.types[t.nom], ns.rangement[t.nom], ns.lire[t.nom] = t, t, r, t.lire
+  for _, c in ipairs(r.persos or {}) do ns.typeDuChamp[c] = t.nom end
+  for _, q in ipairs(t.questions or {}) do
+    TYPES_DE[q] = TYPES_DE[q] or {}
+    table.insert(TYPES_DE[q], t.nom)
+  end
+  for _, q in ipairs(t.quandChange or {}) do ns.signalDe[q] = t.nom end
+  for _, e in ipairs(t.exports or {}) do ns.exportsSocle[#ns.exportsSocle + 1] = e end
+end
+
+-- Les relevés d'un type : les champs de son rangement, et sa SavedVariable (les clés de t.sondes).
+function ns.relevesDu(t)
+  local r, out = t.rangement or {}, {}
+  for _, c in ipairs(r.persos or {}) do out[#out + 1] = c end
+  for _, c in ipairs(r.base or {}) do out[#out + 1] = c end
+  if r.sv then out[#out + 1] = r.sv end
+  return out
+end
+
+-- Les relevés sans contexte (rien à ouvrir : fiche, sacs, équipement, métiers, recettes connues sans fenêtre, objets), chacun
+-- ajouté par son module, refaits aussitôt qu'une question souscrit pour la première fois à un de leurs types (ns.poser) :
+-- l'add-on qui vient d'être installé n'attend pas la connexion suivante (ns.releverSansContexte, Souscriptions.lua).
+ns.relevesSansContexte = {}
+
+-- Le cadre des événements d'un module : chaque événement vu est daté dans AzerothCommuneDB.events (diagnostic : une fenêtre a-t-elle
+-- été vue ?), puis passé à fn(événement, …), sauf s'il relève un type (typeDe[événement]) sans souscription. Rend le cadre.
+function ns.ecouter(evenements, fn, typeDe)
+  local f = CreateFrame("Frame")
+  for _, e in ipairs(evenements) do pcall(f.RegisterEvent, f, e) end -- un événement absent de ce client n'arrête pas les autres
+  f:SetScript("OnEvent", function(_, e, ...)
+    if AzerothCommuneDB then -- pas encore chargée : le premier événement d'un module est toujours après ADDON_LOADED, sauf en test
+      AzerothCommuneDB.events = AzerothCommuneDB.events or {}
+      AzerothCommuneDB.events[e] = ns.now()
+    end
+    if typeDe and typeDe[e] and not ns.souscrit(typeDe[e]) then return end
+    fn(e, ...)
+  end)
+  return f
+end
+
+-- Souscription implicite (ADR 0005 de l'atelier) : les types de données que sert chaque question (TYPES_DE, rempli par les
+-- déclarations). ns.poser(question), au
 -- début de chaque question, y souscrit au plus une fois par session et par type, la date renouvelée (souscrites[type] : la
 -- base où cette souscription est écrite ; une base neuve, celle de l'adapter de test, souscrit à nouveau). Si un de ces types
--- n'avait aucune souscription en cours, les relevés sans contexte partent aussitôt (Base.lua : ns.releverSansContexte).
+-- n'avait aucune souscription en cours, les relevés sans contexte partent aussitôt (ns.releverSansContexte).
 -- Avant le chargement de la base : rien, la question souscrira à son prochain appel.
-local TYPES_DE = {
-  Inventaire = { "inventaires" }, Metiers = { "métiers et compétences", "recettes connues" },
-  QuiSaitFabriquer = { "recettes connues" }, Cours = { "cours de l'HV" }, EtatHV = { "cours de l'HV" },
-  PrixAchat = { "cours de l'HV", "marchands" }, Depot = { "cours de l'HV", "objets" }, Objet = { "objets" },
-  TrouverObjet = { "objets", "base des recettes" }, ChercherObjets = { "objets", "base des recettes" },
-  BaseDesRecettes = { "base des recettes", "maîtres de métier" }, BaseDesQuetes = { "base des quêtes" },
-  MaitresDuMetier = { "maîtres de métier" },
-}
 local souscrites = {}
 function ns.poser(question)
   local base = AzerothCommuneDB
   if not (base and ns.souscrire) then return end
   local premiere = false
-  for _, t in ipairs(TYPES_DE[question]) do
+  for _, t in ipairs(TYPES_DE[question]) do -- une question sans type déclaré : erreur, pas un nil muet
     if souscrites[t] ~= base then
       souscrites[t], premiere = base, premiere or not ns.souscrit(t)
       ns.souscrire(t)

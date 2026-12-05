@@ -1,4 +1,15 @@
--- Azeroth Commune, la base, souscriptions : on ne relève que les types de données auxquels un add-on a souscrit (en posant
+-- Azeroth Commune, le noyau de la base (#131 : ce qui n'est à aucun module) : la souscription, les lots, le chargement de la
+-- base, la fiche et le relevé d'un champ de perso, /ac et ses exports. Les données relevées du jeu sont écrites dans les
+-- SavedVariables (WTF/Account/<COMPTE>/SavedVariables/AzerothCommune.lua, au /reload ou à la déconnexion) ; chaque module
+-- range et documente les siennes (Personnage, Recettes, Marchands, HV, Objets, Quêtes), les add-ons les lisent par les
+-- questions, jamais ses tables. Chaque lecture tourne sous pcall : une API absente sur ce client devient une ligne dans
+-- `errors`. Chaque lot relevé porte sa provenance, le build du client et sa date (ns.lot) : AzerothCommuneDB.lots[type] pour
+-- un type du joueur, chars[perso].lots[champ] pour un champ de perso ; au chargement, un lot figé sous un autre build est
+-- marqué perime = true, « peut-être périmé » (ns.verifierLots). Les types sans lecteur (réputations, quêtes terminées, prix
+-- des vols, add-ons installés, #129 ; monnaies, compétences d'armes, et dans la fiche classe, race, guilde, or, XP et zone,
+-- #133) ne sont plus relevés : leurs données d'avant sont effacées au chargement.
+--
+-- Souscriptions : on ne relève que les types de données auxquels un add-on a souscrit (en posant
 -- une question qui en a besoin : ns.poser, AzerothCommune.lua). AzerothCommuneDB.souscriptions[type] = date de la dernière
 -- souscription (time()). Elle vaut
 -- pour tout le joueur : à la connexion de n'importe quel personnage, le socle relève les types souscrits, même si
@@ -10,22 +21,8 @@ local _, ns = ...
 local lib = AzerothCommune
 local DUREE = 30 * 24 * 3600
 
--- Les types de données, et où chacun range ce qu'il relève : champs de chaque perso
--- (AzerothCommuneDB.chars[GUID][champ]), champs de AzerothCommuneDB, ou une SavedVariable entière.
-local RANGEMENT = {
-  inventaires = { persos = { "character", "equipped", "bags", "bank", "mail", "currencies" } },
-  ["métiers et compétences"] = { persos = { "professions", "skills" } },
-  ["recettes connues"] = { persos = { "recipes" }, base = { "recipes", "trade_seen" } },
-  ["base des recettes"] = { base = { "recipes" } }, -- les recettes vues, partagées avec les recettes connues ; la réserve n'est pas relevée
-  ["base des quêtes"] = {}, -- rien de relevé : QuestieDB en direct (#111) ou la réserve (#43)
-  ["maîtres de métier"] = { base = { "trainers" } },
-  marchands = { base = { "vendors" } },
-  ["cours de l'HV"] = { base = { "deposit" }, sv = "AzerothCommuneMarket" },
-  objets = { sv = "AzerothCommuneItems" },
-}
-ns.rangement = RANGEMENT
-local typeDuChamp = {}
-for nom, r in pairs(RANGEMENT) do for _, c in ipairs(r.persos or {}) do typeDuChamp[c] = nom end end
+-- Les types de données et leur rangement : déclarés par leurs modules (ns.declarerType, AzerothCommune.lua).
+local RANGEMENT, typeDuChamp = ns.rangement, ns.typeDuChamp
 
 -- Le seul endroit où une souscription est tenue (une question posée, /ac souscrire). Base absente : pas encore chargée, ou
 -- hors du jeu.
@@ -78,13 +75,13 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Accesseurs privés, lus par les questions, ns.lire[type] : les données et leur lot. Par perso : persos[perso] = le
 -- champ s'il est seul, sinon { champ = … }, et lots.persos[perso] = le lot le moins frais de ses champs (un peut-être
--- périmé d'abord, sinon le plus ancien) ; « recettes connues » est dans Commerce.lua.
+-- périmé d'abord, sinon le plus ancien) ; « recettes connues » a le sien (Recettes.lua).
 local function moinsFrais(a, b)
   if not a or not b then return a or b end
   if not a.perime ~= not b.perime then return a.perime and a or b end
   return (a.date or "") <= (b.date or "") and a or b
 end
-local function parPerso(nom)
+function ns.parPerso(nom)
   local champs, persos, lots = RANGEMENT[nom].persos, {}, {}
   for k, c in pairs(AzerothCommuneDB.chars) do
     for _, f in ipairs(champs) do
@@ -96,112 +93,154 @@ local function parPerso(nom)
   end
   return { persos = persos }, { persos = lots }
 end
-local lire = ns.lire
-for _, nom in ipairs({ "inventaires", "métiers et compétences" }) do
-  lire[nom] = function() return parPerso(nom) end
+
+
+---------------------------------------------------------------------------------------------------
+-- La base : lots, fiche et relevé d'un champ de perso, chargement, /ac.
+local now = ns.now
+
+-- Le lot d'un relevé fait maintenant, par le socle en jeu (ns.build : le build du client, sondé, AzerothCommune.lua).
+local function lot()
+  return { provenance = "relevé direct", build = ns.build(), version = (GetBuildInfo()), date = now() }
 end
-lire["maîtres de métier"] = function() return AzerothCommuneDB.trainers, AzerothCommuneDB.lots["maîtres de métier"] end
-lire["cours de l'HV"] = function()
-  if next(AzerothCommuneMarket) then return { hv = AzerothCommuneMarket, depot = AzerothCommuneDB.deposit }, AzerothCommuneDB.lots["cours de l'HV"] end
+-- Note un relevé dans le lot nom de lots (AzerothCommuneDB.lots par défaut). entier : le relevé remplace tout le lot ; sinon il
+-- n'en remplace qu'une partie (un marchand, un objet…) et un lot figé sous un autre build reste peut-être périmé, avec sa
+-- date d'alors (quand il a été figé).
+local function noterLot(nom, entier, lots)
+  lots = lots or AzerothCommuneDB.lots
+  local l = lots[nom]
+  if l and l.perime and not entier then return end
+  if l and not l.perime then l.date = now() return end -- ponytail: un lot de la base est toujours un relevé direct
+  lots[nom] = lot()
 end
--- Objets (#52) : les objets relevés en jeu, puis le catalogue des objets (CatalogueObjets.lua, généré par
--- tools/build_item_catalog.py de l'atelier depuis la table ItemSparse du client, hors du repo tant que la licence n'est pas
--- choisie : absent d'un repo cloné tel quel) pour les autres, chaque ligne marquée « extrait du client ». Un objet relevé
--- l'emporte dès qu'il a son nom, ou que le serveur ne le connaît pas (unknown) ; vu par le balayage mais pas encore demandé
--- au serveur, il prend la ligne du catalogue. Lot : celui du relevé dès qu'un objet relevé a son nom, sinon celui du
--- catalogue (extrait du client, peut-être périmé sous un autre build). Sans catalogue : les objets relevés, comme avant.
--- ponytail: fusion gardée 5 s (les add-ons lisent « objets » objet par objet) ; un objet relevé entre-temps attend la
--- suivante, le catalogue a déjà son nom.
-local fusion = {}
-lire.objets = function()
-  local vus, cat = AzerothCommuneItems.items, ns.catalogueObjets
-  if not cat then return vus, AzerothCommuneDB.lots.objets end
-  if fusion.vus ~= vus or fusion.cat ~= cat or GetTime() - fusion.quand >= 5 then
-    local d, releve = {}, false
-    for id, it in pairs(cat) do d[id] = it end
-    for id, it in pairs(vus or {}) do
-      if it.name or it.unknown or not cat[id] then d[id], releve = it, releve or it.name ~= nil end
-    end
-    fusion = { vus = vus, cat = cat, quand = GetTime(), d = d, releve = releve }
-  end
-  if fusion.releve then return fusion.d, AzerothCommuneDB.lots.objets end
-  local lot = {}
-  for k, v in pairs(ns.catalogueObjetsLot or {}) do lot[k] = v end
-  -- ponytail: GetBuildInfo est toujours là en jeu ; le garde sert aux check.lua des add-ons qui ne le bouchonnent pas.
-  lot.provenance, lot.perime = "extrait du client", GetBuildInfo and lot.build ~= ns.build() or nil
-  return fusion.d, lot
-end
--- Base des quêtes : deux blocs, jamais mélangés par quête ni par champ. QuestieDB en direct quand il est là et accepte notre
--- contrat (#111, QuetesQuestieDB.lua : lot « autre add-on ») ; sinon la réserve QuetesReserve.lua (#43, #112), la sortie
--- du même convertisseur sur QuestieDB (GPL-3.0), un texte par faction (tools/reserve_quetes.sh de l'atelier), commitée :
--- seulement celui de la faction du perso, compilé et mis en forme une fois (champs nommés, AzerothCommune.lua), quand la
--- réserve est retenue (QuestieDB retenu : aucune table construite, seul le texte reste) ; faction encore inconnue : rien
--- pour cette lecture. Lot : une copie de ns.quetesReserveLot. Rien sans souscription (le type n'a rien à relever : la
--- souscription dit seulement qu'un add-on la lit).
-local quetes, quetesDe -- quetesDe : le texte de la réserve dont quetes est la mise en forme
-lire["base des quêtes"] = function()
-  if not ns.souscrit("base des quêtes") then return nil end
-  local direct, lotDirect = ns.quetesQuestieDB()
-  if direct then return direct, lotDirect end
-  local faction = lib.Faction()
-  local texte = faction and ns.quetesReserve and ns.quetesReserve[faction]
-  if not texte then return nil end
-  if quetesDe ~= texte then
-    local brutes = assert(loadstring(texte, "QuetesReserve " .. faction))() -- compilée d'abord : une erreur le reste
-    quetesDe, quetes = texte, {}
-    for id, c in pairs(brutes) do
-      local d = c[11] -- { ID (négatif : un objet du monde), nom, carte, x, y } ; races, classes : listes d'IDs, nil : toutes
-      quetes[id] = { nom = c[1], zone = c[2], niveau = c[3], niveau_requis = c[4], races = c[5], classes = c[6],
-        prerequis = c[7], prerequis_un = c[8], suites = c[9], amorces = c[10], objet = c[12],
-        origine = c[13] and { nom = c[13][1], pnjs = c[13][2], objets = c[13][3] }, -- l'objet de départ : d'où il vient
-        donneur = d and { pnj = d[1] > 0 and d[1] or nil, objet = d[1] < 0 and -d[1] or nil, nom = d[2], carte = d[3], x = d[4], y = d[5] } }
-    end
-  end
-  local lot = {}
-  for f, v in pairs(ns.quetesReserveLot or {}) do lot[f] = v end
-  return quetes, lot
-end
--- Lu par AzerothCommune.Personnage(guid) : le nom, le niveau et la faction d'un perso du joueur, gardés dans sa fiche à
--- chaque connexion (Base.lua) ; à défaut (fiche d'avant #128), ceux de son dernier relevé de la fiche (inventaires).
-function ns.personnage(guid)
-  local c = AzerothCommuneDB and AzerothCommuneDB.chars[guid]
-  if not (c and c.nom) then return nil end
-  local f = c.character or {}
-  return { guid = guid, nom = c.nom, niveau = c.niveau or f.level, faction = c.faction or f.faction }
+ns.lot, ns.noterLot = lot, noterLot
+
+-- La fiche du perso connecté, sous son GUID, avec son nom, son niveau et sa faction à jour (un renommage change le nom, pas
+-- le GUID), écrits sans souscription : AzerothCommune.Personnage les lit pour un autre perso du joueur (#128).
+local function char()
+  local p = lib.Personnage()
+  local c = AzerothCommuneDB.chars[p.guid] or { errors = {}, lots = {} }
+  AzerothCommuneDB.chars[p.guid], c.nom, c.niveau, c.faction = c, p.nom, p.niveau, p.faction
+  return c
 end
 
--- Marchands : un lot mixte. Les marchands vus en jeu (relevé direct) et la base VendorData.lua, générée hors jeu (quel
--- PNJ vend quoi : Fabrikao pour un patron, QuestieDB sinon, source externe ; prix, lots et piles : client Forever, extrait du client), dont la ligne vaut
--- donc « source externe », la moins fiable de ses deux sources. La provenance la plus fiable gagne : un marchand vu en
--- jeu prend toute sa liste au relevé (elle dit aussi ce qu'il ne vend pas), la base ne remplit que les marchands pas vus.
--- Une ligne de la base porte aussi la revente au marchand (sell) et la taille de pile (maxStack) ; un PNJ amical pour la
--- seule faction adverse du personnage connecté n'en fait pas partie.
-local parPNJ, pourFaction, deBase -- ponytail: VendorData ne change pas en jeu, regroupée par PNJ une fois par faction (et par base : l'adapter de test la retire)
-local function vendorDataParPNJ()
-  local faction = (lib.Faction() or ""):sub(1, 1) -- "A", "H", ou "" (inconnue : sa sonde prévient)
-  if pourFaction ~= faction or deBase ~= ns.VENDOR_DB then
-    parPNJ, pourFaction, deBase = {}, faction, ns.VENDOR_DB
-    for id, d in pairs(ns.VENDOR_DB or {}) do
-      for pnj, seule in d[3]:gmatch("(%d+)(%a?)") do
-        if seule == "" or faction == "" or seule == faction then
-          pnj = tonumber(pnj)
-          parPNJ[pnj] = parPNJ[pnj] or { items = {} }
-          table.insert(parPNJ[pnj].items, { id = id, price = d[1], stack = d[2], sell = d[4], maxStack = d[5] })
-        end
+-- fn(c) rend le champ relevé, et en 2e retour false s'il n'a rien relevé, "partiel" s'il n'en a relevé qu'une partie.
+local function run(name, fn)
+  if not ns.champSouscrit(name) then return end -- aucune souscription à son type (Souscriptions.lua)
+  local c = char()
+  local ok, result, releve = pcall(fn, c)
+  if ok then
+    c[name], c.errors[name] = result, nil
+    if releve ~= false then noterLot(name, releve ~= "partiel", c.lots) end
+  else c.errors[name] = tostring(result) end
+end
+
+ns.now, ns.char, ns.run = now, char, run
+
+local connecte = false -- après PLAYER_LOGIN : les relevés sans contexte partent
+
+
+---------------------------------------------------------------------------------------------------
+local f = CreateFrame("Frame")
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN" }) do
+  pcall(f.RegisterEvent, f, e) -- un événement absent de ce client ne doit pas bloquer les autres
+end
+
+
+function ns.releverSansContexte()
+  if not connecte then return end
+  for _, fn in ipairs(ns.relevesSansContexte) do pcall(fn) end
+end
+
+f:SetScript("OnEvent", function(_, event, a1)
+  if event == "ADDON_LOADED" then
+    if a1 ~= "AzerothCommune" then return end
+    AzerothCommuneDB = AzerothCommuneDB or {}
+    for _, k in ipairs({ "chars", "recipes", "trainers", "vendors", "ecarts", "errors", "lots" }) do AzerothCommuneDB[k] = AzerothCommuneDB[k] or {} end
+    AzerothCommuneMarket = AzerothCommuneMarket or {}
+    if AzerothCommuneDB.item_scan == nil then AzerothCommuneDB.item_scan = true end
+    AzerothCommuneItems = AzerothCommuneItems or {}
+    -- Les types retirés (#129), sans lecteur : leurs données d'avant effacées (sinon gardées pour rien, sans /ac effacer).
+    AzerothCommuneDB.taxi, AzerothCommuneDB.addons, AzerothCommuneDB.addons_scanned = nil, nil, nil
+    AzerothCommuneDB.errors.taxi = nil -- la dernière erreur du relevé des prix des vols (safe("taxi"))
+    for _, t in ipairs({ "réputations", "quêtes terminées", "prix des vols", "add-ons installés" }) do
+      AzerothCommuneDB.lots[t] = nil
+      if AzerothCommuneDB.souscriptions then AzerothCommuneDB.souscriptions[t] = nil end
+    end
+    -- Et ceux retirés par #133, sans lecteur : monnaies, compétences d'armes, et dans la fiche classe, race, guilde, or, XP, zone.
+    for _, c in pairs(AzerothCommuneDB.chars) do
+      for _, champ in ipairs({ "reputations", "quests_done", "currencies", "skills" }) do
+        c[champ] = nil
+        if c.lots then c.lots[champ] = nil end
+        if c.errors then c.errors[champ] = nil end
       end
+      local f = c.character
+      if type(f) == "table" then f.class, f.race, f.guild, f.money, f.xp, f.xp_max, f.zone = nil, nil, nil, nil, nil, nil, nil end
     end
+    ns.itemsReady()
+    ns.verifierLots()
+  elseif event == "PLAYER_LOGIN" then
+    connecte = true
   end
-  return parPNJ
-end
-function lire.marchands()
-  local d, provenance = ns.fusionner({ { donnees = AzerothCommuneDB.vendors, provenance = "relevé direct" },
-    { donnees = vendorDataParPNJ(), provenance = "source externe" } })
-  if provenance == "relevé direct" then return d, AzerothCommuneDB.lots.marchands end
-  -- ponytail: VendorData.lua porte sa date et son build en commentaire seulement : illisible ici, donc peut-être périmé ;
-  -- émettre ns.VENDOR_LOT dans tools/build_vendor_data.py le jour où le lot doit le dire.
-  return d, { provenance = provenance, perime = true }
+end)
+
+-- Les exports du socle (/ac export <clé>, ou la liste de Diagnostic) : chacun photographie une partie de la base en grilles
+-- (AzerothCommune.Exporter), sans /reload ; déclarés par chaque type (ns.declarerType), rendus par AzerothCommune.Exports()
+-- avant ceux des add-ons regroupés.
+-- /ac export <clé> : l'export déclaré sous cette clé, par le socle ou n'importe quel add-on regroupé
+-- (AzerothCommune.Exports) ; sans clé (ou une clé inconnue), la liste des clés. L'image est nommée « ac-<clé> ». La
+-- liste à cliquer est dans Diagnostic, l'add-on de debug de l'atelier.
+function ns.exportCommand(what)
+  local e, cles = nil, {}
+  for _, x in ipairs(lib.Exports()) do
+    cles[#cles + 1] = x.cle
+    if x.cle == what then e = e or x end
+  end
+  if not e then
+    table.sort(cles)
+    return print("Azeroth Commune : /ac export " .. table.concat(cles, " | "))
+  end
+  print("Azeroth Commune : préparation de l'export « " .. what .. " »…")
+  local ok, err = pcall(function() lib.Exporter(e.donnees(), "ac-" .. what) end)
+  if not ok then
+    AzerothCommuneDB.errors.export = ns.now() .. " " .. what .. " : " .. tostring(err)
+    print("|cffe64d4dAzeroth Commune : l'export « " .. what .. " » a planté :|r " .. tostring(err))
+  end
 end
 
+-- /ac : le résumé de la base ; /ac objets : scan des objets en marche ou en pause ; /ac export <clé> ;
+-- /ac souscriptions | effacer <type> | souscrire <type|tout> (plus haut) ; /ac retour : signaler un problème (Retour.lua). Le socle n'appelle aucun add-on.
+SLASH_AZEROTHCOMMUNE1 = "/ac"
+SlashCmdList.AZEROTHCOMMUNE = function(msg)
+  local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)$")
+  if cmd:lower() == "export" then return ns.exportCommand(rest:lower()) end
+  if cmd:lower() == "retour" then return ns.ouvrirRetour() end
+  if ns.souscriptionsCommand(cmd:lower(), rest) then return end
+  msg = (msg or ""):lower()
+  if msg == "objets" then
+    ns.setItemScan(not AzerothCommuneDB.item_scan)
+    return print("Azeroth Commune : scan des objets " .. (AzerothCommuneDB.item_scan and "en marche." or "en pause."))
+  end
+  ns.scanAll()
+  local chars, total, named, unknown = 0, 0, 0, 0
+  for _ in pairs(AzerothCommuneDB.chars) do chars = chars + 1 end
+  for _, it in pairs(AzerothCommuneItems.items) do
+    total = total + 1
+    if it.name then named = named + 1 elseif it.unknown then unknown = unknown + 1 end
+  end
+  print(("Azeroth Commune : %d perso(s). Objets : %d connus du client (IDs lus jusqu'à %d sur %d), %d avec détails, %d inconnus du serveur. Scan %s (/ac objets)."):format(
+    chars, total, math.min(AzerothCommuneItems.next_id - 1, ns.borneObjets()), ns.borneObjets(), named, unknown, AzerothCommuneDB.item_scan and "en marche" or "en pause"))
+  local function compter(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+  local m = AzerothCommuneMarket[ns.maisonHV()]
+  print(("  Recettes : %d. Maîtres : %d. Marchands : %d. Hôtel des ventes : %s."):format(compter(AzerothCommuneDB.recipes),
+    compter(AzerothCommuneDB.trainers), compter(AzerothCommuneDB.vendors),
+    m and (compter(m.items) .. " objets, scan du " .. m.scanned) or "pas encore scanné (ouvre l'HV)"))
+  for name, err in pairs(char().errors) do print("  erreur", name, err) end
+  for name, err in pairs(AzerothCommuneDB.errors) do print("  erreur", name, err) end
+  print("  /reload pour écrire la base sur le disque. /ac souscriptions : ce qui est relevé. /ac export <clé> : photographier un export (sans clé : la liste). /ac retour : signaler un problème.")
+end
+
+---------------------------------------------------------------------------------------------------
 function ns.effacer(nom)
   local r = RANGEMENT[nom]
   for _, c in pairs(AzerothCommuneDB.chars) do
@@ -269,3 +308,7 @@ function ns.souscriptionsCommand(cmd, rest)
   end
   return true
 end
+
+-- L'export du diagnostic, après ceux des types (/ac export erreurs).
+ns.exportErreurs = { cle = "erreurs", libelle = "Diagnostic", description = "erreurs de scan et derniers événements vus",
+  donnees = function() return { base = AzerothCommuneDB.errors, perso = ns.char().errors, events = AzerothCommuneDB.events } end }

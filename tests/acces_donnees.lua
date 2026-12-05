@@ -295,6 +295,7 @@ test("gain de compétence : les métiers relus aussitôt et signalés", function
     local lib = AzerothCommune
     local recus = 0
     assertTrue(lib.QuandChange("Metiers", function() recus = recus + 1 end))
+    -- La fiche « métiers et compétences » du perso : son seul champ, la liste des métiers (parPerso).
     local function fiche() return AzerothCommuneTest.ns.lire["métiers et compétences"]().persos[UnitGUID("player")] end
     local gp, gpi = GetProfessions, GetProfessionInfo
     GetProfessions = function() return 1 end
@@ -303,8 +304,8 @@ test("gain de compétence : les métiers relus aussitôt et signalés", function
         FireEvent("SKILL_LINES_CHANGED")
         assertEquals(1, recus)
         assertNotNil(fiche(), "fiche du perso")
-        assertEquals("Forge", fiche().professions[1].name)
-        assertEquals(42, fiche().professions[1].rank)
+        assertEquals("Forge", fiche()[1].name)
+        assertEquals(42, fiche()[1].rank)
         -- En combat aussi (un bandage, un dépeçage, une récolte font monter un métier).
         local icl = InCombatLockdown
         InCombatLockdown = function() return true end
@@ -317,7 +318,7 @@ test("gain de compétence : les métiers relus aussitôt et signalés", function
         GetProfessions = function() return nil, nil, nil, nil, nil end
         FireEvent("SKILL_LINES_CHANGED")
         assertEquals(2, recus, "liste vide : pas de signal")
-        assertEquals(43, fiche().professions[1].rank, "liste vide : la fiche reste")
+        assertEquals(43, fiche()[1].rank, "liste vide : la fiche reste")
     end)
     GetProfessions, GetProfessionInfo = gp, gpi
     assert(ok, err)

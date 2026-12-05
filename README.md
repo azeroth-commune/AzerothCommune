@@ -9,7 +9,7 @@ for all of them, and groups them under one minimap button and one options entry.
 ## Pour le joueur
 
 - **Il relève les données du jeu une seule fois pour tous les add-ons** : tes personnages (sacs, banque, courrier,
-  équipement, monnaies, métiers, recettes), les objets du jeu, les maîtres de métier, les marchands,
+  équipement, métiers, recettes), les objets du jeu, les maîtres de métier, les marchands,
   les prix de l'hôtel des ventes (avec Auctionator, TSM ou AuctionDB s'ils sont là). Seulement ce que tes add-ons
   demandent.
 - **Un seul bouton de minicarte** et **une seule entrée dans les options** pour tous les add-ons Azeroth Commune.
@@ -51,15 +51,21 @@ les réglages fusionnés et le bouton de minicarte commun. Issu de la fusion de 
 
 | Fichier | Rôle |
 |---|---|
-| `AzerothCommune.lua` | crée le global, et son en-tête est la liste exacte de l'interface ; sondes, identité (personnage, royaume, faction), sacs du jeu, relevé des recettes, souscription implicite des questions |
-| `Interface.lua` | fenêtres, tableaux triables, montants, noms d'objets, barre de recherche d'objets |
+| `AzerothCommune.lua` | le noyau : crée le global, et son en-tête est la liste exacte de l'interface ; sondes, identité (GUID, nom, royaume, faction), provenance et lot mixte, déclaration des types (`ns.declarerType`), souscription implicite des questions, cache d'une image, `QuandChange` |
+| `Interface.lua` | fenêtres, tableaux triables, montants, barre de recherche d'objets |
 | `Capture.lua` | capture d'une fenêtre, export d'une table en grilles de couleurs |
 | `Regroupement.lua` | bouton de minicarte commun, entrée des options (la page du socle et une sous-page par add-on), exports |
 | `Combat.lua` | l'état de combat : `Suivre`, `PVDuFamilier`, les lectures (portée de la cible, familier, PV du familier, Tir auto, mana, coût des formes, pas assez de mana, munitions, aspect, déplacement) et leurs sondes |
 | `Achats.lua`, `Lettres.lua` | l'achat immédiat de l'HV et la lettre envoyée à l'un de tes personnages, comptés au courrier relevé dès la confirmation du jeu ; `QuandAchatHV`, `QuandLettreEnvoyee` |
-| `Fournisseurs.lua` | cours de l'HV par le scan du socle et les autres add-ons (Auctionator, TSM, AuctionDB) |
-| `Base.lua`, `Commerce.lua`, `Souscriptions.lua` | la base (l'ex-GameData) : relevés des persos, des objets, du commerce, souscriptions, lots ; `/ac` |
-| `Questions.lua` | les questions aux données relevées (`Inventaire`, `Metiers`, `QuiSaitFabriquer`, `Cours`, `EtatHV`, `PrixAchat`, `Depot`, `BaseDesRecettes`, `BaseDesQuetes`, `QuandChange`) ; les autres sont à côté de leur code (#128) |
+| Les modules (#131) | chacun porte de bout en bout une famille de types qui partagent un relevé ou une base : ses relevés, son rangement, ses sondes, ses questions et ses exports, déclarés par `ns.declarerType` |
+| `Personnage.lua` | fiche, sacs, banque, courrier, équipement, métiers ; `Personnage`, `Personnages`, `MonPersonnage`, `Inventaire`, `Metiers`, `Conteneurs` ; exports `perso`, `persos` |
+| `Recettes.lua` | recettes connues, base des recettes, maîtres de métier, écarts ; `QuiSaitFabriquer`, `BaseDesRecettes`, `MaitresDuMetier`, `Ecarts` ; exports `recettes`, `maitres` |
+| `Marchands.lua` | ce que vendent les marchands (vus en jeu, puis `VendorData.lua`) ; export `marchands` |
+| `HV.lua` | cours de l'HV : le scan du socle, les autres add-ons (Auctionator, TSM, AuctionDB), le dépôt ; `Cours`, `EtatHV`, `PrixAchat`, `Depot` ; export `hv` |
+| `Objets.lua` | les objets du jeu (balayage, catalogue, arrivés du serveur) ; `Objet`, `NomObjet`, `TrouverObjet`, `ChercherObjets` |
+| `Quetes.lua` | la base des quêtes (QuestieDB en direct ou la réserve) ; `BaseDesQuetes` |
+| `Souscriptions.lua` | le noyau de la base (l'ex-GameData) : souscriptions, lots, chargement de la base, fiche et relevé d'un champ de perso ; `/ac` |
+| `check.lua`, `check/<Module>.lua` | les tests hors jeu : l'architecture dans `check.lua`, ceux de chaque module dans `check/` ; jamais dans la TOC ni dans le zip |
 | `tests/adaptateur/socle.lua` | l'adapter de test : remplit le socle en forme des réponses pour les tests des add-ons (luajit et simulateur) ; jamais dans la TOC ni dans le zip |
 | `VendorData.lua` | généré par `tools/build_vendor_data.py` de l'atelier (qui vend quoi : Fabrikao pour les patrons des recettes, QuestieDB pour le reste ; stock limité : cMaNGOS ; tous GPL-3.0 ; prix, lots, reventes et piles : client Forever) : commité (le socle est sous GPL-3.0) |
 | `CatalogueObjets.lua` | le catalogue des objets du jeu (identifiant, nom, qualité), privé au socle : généré par `tools/build_item_catalog.py` de l'atelier depuis la table ItemSparse du client Forever, commité (le socle est sous GPL-3.0) ; sans lui, le type « objets » rend les seuls objets relevés |
@@ -296,8 +302,9 @@ Les données relevées, scannées en jouant, dans les SavedVariables du socle (`
 au `/reload` ou à la déconnexion) ; seulement les types auxquels un add-on a souscrit. Neuves depuis la fusion : rien
 n'est repris de celles de GameData.
 
-- `AzerothCommuneDB.chars[GUID]` : chaque perso, avec son nom ; fiche, équipement, sacs, banque, courrier, monnaies,
-  métiers, compétences, recettes connues. Un perso n'est lisible que connecté ; banque, courrier et recettes ne se
+- `AzerothCommuneDB.chars[GUID]` : chaque perso, avec son nom ; fiche (nom, royaume, niveau, faction), équipement, sacs,
+  banque, courrier, métiers, recettes connues (les monnaies, les compétences d'armes et, dans la fiche, classe, race,
+  guilde, or, XP et zone ne sont plus relevées, #133 : leurs données d'avant sont purgées au chargement). Un perso n'est lisible que connecté ; banque, courrier et recettes ne se
   lisent que fenêtre ouverte.
 - `AzerothCommuneDB.recipes / trainers / vendors`, `AzerothCommuneMarket[maison de l'HV]` (dernier scan
   de l'HV), `AzerothCommuneItems.items[itemID]` (tous les objets du jeu, en tâche de fond).
@@ -388,8 +395,9 @@ déplacer. L'angle est écrit dans le store de chaque add-on regroupé et lu dan
 Lien symbolique de ce dossier dans `Interface/AddOns/` du jeu, `/reload` suffit. Vérifier, depuis le dossier des
 add-ons :
 
-- `luajit AzerothCommune/check.lua` : logique, bouchons de l'API WoW ; vérifie aussi qu'aucun fichier chargé du socle
-  n'appelle LibStub ni GameDataAPI, que le global est exactement l'en-tête d'`AzerothCommune.lua`, et qu'aucun add-on
+- `luajit AzerothCommune/check.lua` : logique, bouchons de l'API WoW ; lance les tests de chaque module (`check/<Module>.lua`) ;
+  vérifie aussi qu'aucun fichier chargé du socle n'appelle LibStub ni GameDataAPI, que le global est exactement l'en-tête
+  d'`AzerothCommune.lua`, que chaque type déclare une sonde par relevé, que `check/` n'est ni dans la TOC ni dans le zip, et qu'aucun add-on
   voisin (les dossiers d'à côté) ne nomme un nom retiré du global ni les SavedVariables du socle. Avec des dossiers en
   arguments (`luajit AzerothCommune/check.lua Handshake Negoce
   BeAGoodPal/BeAGoodPal`), que leurs fichiers chargés n'appellent plus `LibStub("LibCommune-1.0")` ni `GameDataAPI`.

@@ -1,9 +1,9 @@
--- Fournisseurs des cours de l'HV dans wow-ui-sim (tools/sim.sh test AzerothCommune) : Fournisseurs.lua chargé par le TOC,
+-- Fournisseurs des cours de l'HV dans wow-ui-sim (tools/sim.sh test AzerothCommune) : HV.lua chargé par le TOC,
 -- avec la base, et une fausse API d'Auctionator le temps d'un test (si le vrai Auctionator est chargé, il est remis après).
 -- Le scan de l'HV de la base est la SavedVariable AzerothCommuneMarket, remplacée le temps d'un test. Les add-ons lisent le cours
 -- par les questions Cours et EtatHV ; les fournisseurs sont privés (AzerothCommuneTest.ns).
 local ns = AzerothCommuneTest.ns
-test("Fournisseurs.lua est chargé avec le socle", function()
+test("HV.lua (les fournisseurs) est chargé avec le socle", function()
     assertType("function", ns.champsARelever)
     assertType("table", ns.fournisseurs["cours de l'HV"])
 end)

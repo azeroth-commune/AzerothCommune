@@ -1,9 +1,23 @@
 -- Vérification hors jeu (non chargée par le TOC) : luajit AzerothCommune/check.lua, depuis le dossier des add-ons.
--- Juste assez de l'API WoW pour le socle. Deux parties : l'API publique (AzerothCommune.lua, Fournisseurs.lua, Interface.lua,
--- Capture.lua, Regroupement.lua), puis la base (Base.lua, Commerce.lua, Souscriptions.lua : l'ex-GameData).
+-- Juste assez de l'API WoW pour le socle. Deux parties : l'API publique (AzerothCommune.lua, HV.lua, Interface.lua,
+-- Capture.lua, Regroupement.lua, et les modules un à un), puis la base (le socle entier : l'ex-GameData).
 -- Avec des dossiers en arguments (luajit AzerothCommune/check.lua Handshake Negoce BeAGoodPal/BeAGoodPal …), vérifie aussi
 -- que leurs fichiers chargés n'appellent plus LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
 -- Les questions (#128) sont vérifiées à la fin, par l'adapter de test, dans un interpréteur remis aux globaux d'ici.
+-- Les tests de chaque module du socle (#131) sont dans check/<Module>.lua, hors de la TOC et du zip : le fichier rend ses
+-- phases, function(ctx), lancées ici à leur place dans le déroulé (ctx : ce que la phase lit du déroulé : espace de noms privé,
+-- global, bouchons partagés). Chaque fichier de check/ est lancé (vérifié à la fin).
+MODULES_TESTES = {} -- [module] = ses phases ; [phases] = { [phase] = true } : celles lancées
+function lancerModule(nom, phase, ctx)
+  local m = MODULES_TESTES[nom]
+  if not m then
+    m = assert(loadfile("AzerothCommune/check/" .. nom .. ".lua"))()
+    MODULES_TESTES[nom], MODULES_TESTES[m] = m, {}
+  end
+  assert(m[phase], "check/" .. nom .. ".lua : pas de phase " .. phase)(ctx)
+  MODULES_TESTES[m][phase] = true
+end
+
 -- ponytail: un global et pas une locale : le fichier a atteint ses 200 locales.
 GLOBAUX_DU_CHECK = {}
 for k, v in pairs(_G) do GLOBAUX_DU_CHECK[k] = v end
@@ -41,7 +55,7 @@ local interdits = appelsInterdits("AzerothCommune", { "LibStub", "GameDataAPI", 
   "costCommand", "openCraftWindow", "SLASH_GAMEDATA", "GameDataDB", "GameDataItems", "GameDataMarket",
   "Handshake", "Negoce", "BeAGoodPal", "GameContext", "Compagnie" })
 assert(#interdits == 0, "dans le socle : " .. table.concat(interdits, ", "))
-assert(#fichiersCharges("AzerothCommune") == 19, "les fichiers des deux, dans une seule TOC (et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
+assert(#fichiersCharges("AzerothCommune") == 21, "les fichiers des deux, dans une seule TOC (les modules, #131, et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
 local nos = {}
 for _, dossier in ipairs(arg or {}) do
   for _, x in ipairs(appelsInterdits(dossier, { 'LibStub("LibCommune-1.0"', "GameDataAPI" })) do nos[#nos + 1] = x end
@@ -121,7 +135,10 @@ local function fausseBase(lire, personnage)
 end
 charger("AzerothCommune")
 local cadre = cadres[#cadres] -- celui d'AzerothCommune.lua : connexion, fin du combat
-charger("Fournisseurs")
+charger("Personnage")
+charger("Recettes")
+cadres.recettes = cadres[#cadres] -- celui de Recettes.lua : fenêtres de métier, maîtres, fin du combat
+charger("HV")
 local lib = AzerothCommune
 UnitFactionGroup = function() return "Alliance" end
 -- Sondes (#30), avant tout relevé : chacune « pas encore vue ».
@@ -131,22 +148,7 @@ for _, nom in ipairs({ "emplacements d'un conteneur", "objet d'un conteneur", "r
   assert(lib.Sondes()[nom] and lib.Sondes()[nom].etat == "pas encore vue", "jamais vérifiée : " .. nom)
 end
 
--- Personnage : GUID et nom « Prénom Nom », plus d'adresse (#35 : le jeu ne donne plus le royaume). Un chuchotement part
--- vers « Prénom Nom », la forme que le serveur accepte (au prénom seul : « Aucun joueur nommé 'Belegard' », 21/11/2026).
-assert(lib.Destinataire("Belegard Marteaudefer") == "Belegard Marteaudefer", "chuchotement : le nom complet")
-assert(lib.Destinataire("Belegard Marteaudefer-CAMWOWEU4Realm8PvP") == "Belegard Marteaudefer",
-  "« -Royaume » retiré : Forever le lit comme un nom de famille")
-assert(lib.Destinataire("Bob|cff") == "Bob|cff" and lib.Destinataire(nil) == nil, "illisible : tel quel")
-fausseBase()
-local moiP = lib.Personnage()
-assert(moiP.guid == MOI and moiP.nom == "Belegard Marteaudefer" and moiP.adresse == nil, "personnage connecté : GUID et nom")
-assert(lib.Adresse == nil, "plus d'adresse « Prénom-Royaume » (dernier appelant parti avec Handshake#29)")
-assert(lib.Personnage(MOI).nom == "Belegard Marteaudefer", "par son GUID")
-assert(lib.Personnage(ALT) == nil, "autre GUID sans fiche dans la base : inconnu")
-fausseBase(nil, function(g) if g == ALT then return { guid = ALT, nom = "Alt Dupont" } end end)
-assert(lib.Personnage(ALT).nom == "Alt Dupont" and lib.Personnage("Player-6942-0000DEAD") == nil, "un personnage du joueur : la fiche de la base")
-fausseBase()
-print("Azeroth Commune : personnage OK")
+lancerModule("Personnage", "personnage", { lib = lib, fausseBase = fausseBase, MOI = MOI, ALT = ALT })
 
 -- Royaume (#35) : le numéro de serveur du GUID du personnage, « 6942 » ; maison de l'HV « 6942-Alliance ». Rien n'est
 -- deviné : GetRealmName et GetNormalizedRealmName (vides depuis le build 71037) ne sont plus appelés.
@@ -212,147 +214,11 @@ mixte, tete = ns.fusionner({ { donnees = { [9] = { x = 1 } }, provenance = "rume
 assert(tete == "rumeur" and mixte[9].x == 1, "seule source, provenance inconnue")
 print("Azeroth Commune : lot mixte, la provenance la plus fiable gagne OK")
 
--- Sacs lus à l'instant (lib.Conteneurs, seule lecture des sacs, la base comprise : LibCommune#20), avec le lien de chaque
--- objet ; un sac vide est ignoré.
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bank = -1, BankBag_1 = 5 } }
-local CHARBON = "|cffffffff|Hitem:2772::::::::60:::::::|h[Minerai de fer]|h|r"
-local slots = { [0] = { { itemID = 2772, stackCount = 5, hyperlink = CHARBON } }, [1] = {}, [-1] = { { itemID = 2840, stackCount = 7, hyperlink = "|Hitem:2840|h" }, false } }
-C_Container = { GetContainerNumSlots = function(b) return slots[b] and #slots[b] or 0 end,
-  GetContainerItemInfo = function(b, s) return slots[b][s] or nil end }
-local sacs = lib.Conteneurs(lib.EstSac)
-assert(sacs.Backpack.size == 1 and sacs.Backpack.items[1].link == CHARBON and sacs.Backpack.items[1].count == 5, "lien de l'objet")
-assert(not sacs.Bag_1 and not sacs.Bank, "sac vide ignoré ; la banque n'est pas un sac")
-assert(lib.Conteneurs(ns.estBanque).Bank.items[1].count == 7, "banque")
-assert(lib.EstSac("Bag_1") and lib.EstSac("ReagentBag") and not lib.EstSac("Bank") and ns.estBanque("BankBag_1"), "sacs et banque")
-print("Azeroth Commune : sacs lus à l'instant OK")
+lancerModule("Personnage", "sacs", { ns = ns, lib = lib })
 
--- Fournisseurs des cours de l'HV (GameData#6, option B). Sans scan du socle, la lib passe directement par un fournisseur :
--- une fausse API d'Auctionator donne les prix, provenance « autre add-on ». Son âge 0 veut dire « vu aujourd'hui ».
--- La ligne de l'HV d'un objet, comme la lisent les questions Cours et EtatHV : l'accesseur de la base, par ses fournisseurs.
-local function lireHV() return ns.lireParFournisseurs("cours de l'HV", ns.lire["cours de l'HV"]()) end
-fausseBase() -- la base n'a pas scanné l'HV
-d, raison = lireHV()
-assert(d == nil and raison == "pas encore relevé", "ni scan ni fournisseur : " .. tostring(raison))
-time = os.time
-local appels = {}
-local PRIX, AGE = { [2772] = 95, [2840] = 40, [2841] = 300 }, { [2772] = 0, [2840] = 0, [2841] = 3 }
-local function fausseAPI()
-  return { API = { v1 = {
-    GetAuctionPriceByItemID = function(appelant, id) appels[#appels + 1] = appelant return PRIX[id] end,
-    GetAuctionAgeByItemID = function(appelant, id) appels[#appels + 1] = appelant return AGE[id] end } } }
-end
-Auctionator = fausseAPI()
-local hv, lotHV = lireHV()
-assert(hv and hv.objet(2772).min == 95 and hv.objet(2772).age == 0 and hv.objet(2772).sources.min == "Auctionator", "prix venus d'Auctionator")
-assert(appels[1] == "AzerothCommune", "l'API d'Auctionator reçoit le nom de l'appelant")
-local vieux = hv.objet(2841)
-assert(vieux and vieux.min == nil and vieux.age == 3, "pas vu aujourd'hui (âge 3 j) : plus en vente, l'âge reste")
-assert(hv.objet(1) == nil and hv.hv == nil and hv.depot == nil, "objet inconnu d'Auctionator ; rien de la base")
-assert(lotHV.provenance == "autre add-on" and lotHV.fournisseur == "Auctionator" and lotHV.champs.min == "Auctionator", "lot autre add-on")
-assert(lotHV.build == nil and lotHV.releve == nil and not lotHV.fragile, "un autre add-on ne dit pas son build ; API publique : pas fragile")
-local reste = ns.champsARelever("cours de l'HV")
-assert(reste.min and reste.qty and reste.auctions and reste.tiers and reste.hist, "Auctionator là : GameData relève quand même tout")
--- Un fournisseur qui plante ne fait pas planter la lecture (ni ne prive des autres).
-Auctionator.API.v1.GetAuctionPriceByItemID = function() error("Auctionator cassé") end
-assert(lireHV().objet(2772) == nil, "fournisseur en erreur : ignoré")
-Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() return 95 end } } } -- sans l'âge : on ne sait pas s'il est du jour
-assert(lireHV() == nil, "Auctionator sans GetAuctionAgeByItemID : pas fournisseur")
-Auctionator = nil
+lancerModule("HV", "fournisseurs", { ns = ns, lib = lib, fausseBase = fausseBase })
 
--- TSM (API publique documentée, pas installé ici) : prix par TSM_API.GetCustomPriceValue("dbminbuyout", "i:<id>").
-TSM_API = { GetCustomPriceValue = function(source, item) if source == "dbminbuyout" and item == "i:2772" then return 88 end end }
-hv, lotHV = lireHV()
-assert(hv.objet(2772).min == 88 and lotHV.fournisseur == "TSM", "prix venus de TSM")
-TSM_API = nil
-
--- AuctionDB : pas d'API publique, ses SavedVariables (fragile). La maison de la faction la plus récemment scannée ; un
--- point qui n'est pas du dernier scan de la maison : plus en vente (min nil, quantité 0), l'historique reste.
-local T = os.time() - 600 -- dernier scan d'AuctionDB il y a 10 min
-AuctionDBForeverSaved = { houses = {
-  ["na-forever-rp Alliance"] = { scans = { { T }, { T - 900 } }, items = {
-    [2772] = ("%d,90,95,300 %d,0,0,10"):format(T - 900, T), [2840] = ("%d,41,45,800"):format(T),
-    [44] = ("%d,20100,20100,1"):format(T - 900), [45] = ("%d,7,7,7"):format(T + 5) } },
-  ["na-forever-pvp Alliance"] = { scans = { { 1000 } }, items = { [2772] = "1000,1,1,1" } },
-  ["na-forever-rp Horde"] = { scans = { { T + 60 } }, items = { [2772] = ("%d,7,7,7"):format(T + 60) } } } }
-hv, lotHV = lireHV()
-local cuivre = hv.objet(2772)
-assert(cuivre.min == nil and cuivre.qty == 10 and #cuivre.hist == 2 and cuivre.hist[1][2] == 90 and cuivre.hist[1][3] == 300, "AuctionDB : quantité et historique")
-assert(hv.objet(2840).min == 41 and hv.objet(2840).qty == 800, "AuctionDB : prix du dernier scan")
-local retire = hv.objet(44)
-assert(retire.min == nil and retire.qty == 0 and #retire.hist == 1, "plus à l'HV au dernier scan : plus en vente, historique gardé")
-assert(hv.objet(45).min == 7, "point d'un perso de confiance plus récent que le dernier scan : frais")
-assert(lotHV.fournisseur == "AuctionDB" and lotHV.fragile and lotHV.champs.hist == "AuctionDB", "SavedVariables : marqué fragile")
--- Pas de copie du lourd : AuctionDB a scanné il y a moins de 6 h, GameData ne garde pas l'historique ; le reste, si.
-reste = ns.champsARelever("cours de l'HV")
-assert(not reste.hist and reste.min and reste.qty and reste.auctions and reste.tiers, "AuctionDB frais : tout sauf l'historique")
-AuctionDBForeverSaved.houses["na-forever-rp Alliance"].scans = { { os.time() - 7 * 3600 } }
-assert(ns.champsARelever("cours de l'HV").hist, "dernier scan d'AuctionDB il y a 7 h : GameData garde l'historique")
-AuctionDBForeverSaved = { houses = "format changé" }
-assert(lireHV() == nil, "format d'AuctionDB changé : plus de fournisseur, rien ne plante")
-
--- Sans scan du socle, Auctionator puis AuctionDB : prix d'Auctionator, quantité et historique d'AuctionDB.
-Auctionator = fausseAPI()
-local SV_ADB = { houses = { ["na-forever-rp Alliance"] = { scans = { { T } }, items = {
-  [2772] = ("%d,90,95,300"):format(T), [2841] = ("%d,280,290,12"):format(T) } } } }
-AuctionDBForeverSaved = SV_ADB
-hv, lotHV = lireHV()
-cuivre = hv.objet(2772)
-assert(cuivre.min == 95 and cuivre.qty == 300 and cuivre.sources.min == "Auctionator" and cuivre.sources.qty == "AuctionDB", "Auctionator > AuctionDB")
-assert(hv.objet(2841).min == 280 and hv.objet(2841).sources.min == "AuctionDB", "Auctionator pas du jour : le prix d'AuctionDB")
-assert(lotHV.fournisseur == "Auctionator" and lotHV.champs.qty == "AuctionDB" and lotHV.fragile, "lot sans scan du socle")
-
--- Avec GameData : son dernier scan fait foi pour prix, quantité, annonces, paliers (relevé direct) ; un objet absent de ce
--- scan est plus en vente, même si Auctionator l'a vu aujourd'hui. L'historique : AuctionDB s'il est frais (pas de copie).
-local lotGD = { provenance = "relevé direct", build = 64000, date = "2026-11-19 10:00:00" }
-local marche = { items = { [2772] = { min = 100, qty = 5, auctions = 1, tiers = { { price = 100, qty = 5 } } } },
-  hist = { [2840] = { { 1, 40, 3 } } }, time = T, scanned = "2026-11-19 10:00:00" }
-fausseBase({ ["cours de l'HV"] = function() return { hv = { ["6942-Alliance"] = marche }, depot = { rate24 = 0.3 } }, lotGD end })
-ns.sondes["maison de l'HV"].valeur = nil
-hv, lotHV = lireHV()
-assert(lib.Sondes()["maison de l'HV"].valeur == "6942-Alliance", "la maison de l'HV des fournisseurs : celle de la lib, sondée")
-cuivre = hv.objet(2772)
-assert(cuivre.min == 100 and cuivre.qty == 5 and cuivre.auctions == 1 and cuivre.tiers[1].price == 100, "le scan de GameData fait foi")
-assert(cuivre.sources.min == "GameData" and cuivre.sources.qty == "GameData" and cuivre.hist[1][1] == T and cuivre.sources.hist == "AuctionDB", "historique d'AuctionDB frais")
-retire = hv.objet(2841)
-assert(retire.min == nil and retire.qty == 0 and retire.sources.qty == "GameData" and #retire.hist == 1, "absent du scan de GameData : plus en vente")
-assert(lotHV.provenance == "relevé direct" and lotHV.build == 64000 and lotHV.fournisseur == nil and lotHV.releve == lotGD, "lot : relevé direct")
-assert(lotHV.champs.min == "GameData" and lotHV.champs.qty == "GameData" and lotHV.champs.hist == "AuctionDB" and lotHV.fragile, "d'où vient chaque champ")
-assert(hv.depot.rate24 == 0.3 and hv.hv["6942-Alliance"], "dépôt et relevé de GameData")
-assert(lotHV.scan.time == T and lotHV.scan.scanned == "2026-11-19 10:00:00" and lotHV.scan.items == nil, "lot : le dernier scan de ton HV (#13)")
--- AuctionDB plus frais (7 h) : son historique reste le bon (des jours de points ; GameData vient peut-être de recommencer
--- le sien, un seul point) ; celui de GameData seulement pour un objet qu'AuctionDB n'a pas. (Relecture de Negoce#1 : avec
--- l'historique de GameData d'abord, Mécréant passait de 97 affaires à 3 et les Alertes de 51 à 0 sur les vraies données.)
-SV_ADB.houses["na-forever-rp Alliance"].scans = { { os.time() - 7 * 3600 } }
-marche.hist[2772] = { { T + 3600, 100, 5 } } -- GameData vient de recommencer son historique : un seul point
-hv, lotHV = lireHV()
-assert(hv.objet(2772).sources.hist == "AuctionDB" and hv.objet(2772).hist[1][1] == T, "historique : AuctionDB même pas frais, avant le point unique de GameData")
-assert(hv.objet(2840).sources.hist == "GameData", "historique de GameData pour un objet qu'AuctionDB n'a pas")
-marche.hist[2772] = nil
-assert(lotHV.champs.hist == "AuctionDB", "lot : historique d'AuctionDB")
--- GameData sans scan de cet HV : les fournisseurs seuls.
-marche = nil
-ns.lire["cours de l'HV"] = function() return { hv = { ["6942-Horde"] = {} } }, lotGD end
-hv, lotHV = lireHV()
-assert(hv.objet(2772).min == 95 and lotHV.fournisseur == "Auctionator" and lotHV.scan == nil, "pas de scan de cet HV : fournisseurs")
--- HV neutre ou faction inconnue : rien ne plante.
-local faction = UnitFactionGroup
-UnitFactionGroup = function() return nil end
-assert(pcall(lireHV) and pcall(ns.champsARelever, "cours de l'HV"), "faction inconnue")
-UnitFactionGroup = faction
--- Sans fournisseur, avec GameData : son relevé ; rien de relevé : « pas encore relevé ».
-Auctionator, AuctionDBForeverSaved = nil, nil
-ns.lire["cours de l'HV"] = function() return { hv = { ["6942-Alliance"] = { items = { [2841] = { min = 500, qty = 4 } } } } }, lotGD end
-hv, lotHV = lireHV()
-assert(hv.objet(2841).min == 500 and lotHV.provenance == "relevé direct" and lotHV.champs.min == "GameData", "GameData seul")
-reste = ns.champsARelever("cours de l'HV")
-assert(reste.min and reste.qty and reste.auctions and reste.tiers and reste.hist, "sans fournisseur : GameData relève tout")
-ns.lire["cours de l'HV"] = function() end
-d, raison = lireHV()
-assert(d == nil and raison == "pas encore relevé", "GameData sans relevé, sans fournisseur : " .. tostring(raison))
-fausseBase()
-print("Azeroth Commune : fournisseurs des cours de l'HV OK")
-
--- Signal « type relevé à nouveau » (#14) : rappels par type (posés par AC.QuandChange, Questions.lua), appelés par le relevé
+-- Signal « type relevé à nouveau » (#14) : rappels par type (posés par AC.QuandChange, AzerothCommune.lua), appelés par le relevé
 -- lui-même (le scan de l'HV : plus bas, avec la base) ; un rappel qui plante ne prive pas les autres.
 local erreurs, recus = {}, {}
 geterrorhandler = function() return function(e) erreurs[#erreurs + 1] = e end end
@@ -365,80 +231,12 @@ assert(#recus == 1 and recus[1] == "cours de l'HV" and #erreurs == 1, "rappels a
 ns.rappels["cours de l'HV"] = nil
 print("Azeroth Commune : signal « type relevé à nouveau » OK")
 
--- Recettes connues sans fenêtre de métier (IsPlayerSpell ; la base le lance à la connexion) : un personnage jamais passé
--- par sa fenêtre. Candidates : celles que la base lui passe (les recettes vues et la réserve, #48).
-local metiers, vues = {}, { [3307] = { profession = "Minage" }, [3308] = { profession = "Minage" } }
-local images = {}
-C_Timer = { After = function(_, fn) images[#images + 1] = fn end } -- une image à la fois, pompée à la main
-local function image() local fns = images; images = {}; for _, fn in ipairs(fns) do fn() end; return #fns end
-local enCombat = false
-InCombatLockdown = function() return enCombat end
-GetProfessions = function() return 1, nil, nil, 2 end -- des trous, comme en jeu
-GetProfessionInfo = function(i) if i == 1 then return "Minage", "icône", 150, 225 end return "Pêche", "icône", 1, 75 end
-local connues, demandees, parImage = { [3307] = true, [9001] = true, [10100] = true }, {}, 0
-IsPlayerSpell = function(id) demandees[id] = true; parImage = parImage + 1; return connues[id] or false end
--- Peu de candidates : relevées d'un coup (moins de 60), seulement elles.
-local seul = {}
-assert(ns.releverRecettesSansFenetre(seul, vues) and image() == 0, "peu de candidates : une seule image")
-assert(seul.Minage.known[3307] and not demandees[9001] and not next(seul.Minage.known, next(seul.Minage.known)), "seulement les candidates")
-demandees, parImage = {}, 0
--- Plus aucune remise par un add-on (#48 : le socle porte la réserve, il ne lit aucune donnée d'un consommateur).
-assert(lib.RemettreRecettes == nil, "plus de remise des recettes")
-local candidates = { [9001] = { profession = "Minage", name = "Barre de cuivre" }, [9002] = { profession = "Travail du cuir" } }
-for id = 10000, 10149 do candidates[id] = { profession = "Minage" } end
-for id, r in pairs(vues) do candidates[id] = r end
-local finis = 0
-assert(ns.releverRecettesSansFenetre(metiers, candidates, function() finis = finis + 1 end))
-local nImages, maxParImage = 1, parImage
-repeat
-  parImage = 0
-  local n = image()
-  if parImage > 0 then nImages, maxParImage = nImages + 1, math.max(maxParImage, parImage) end
-  if nImages == 2 and not enCombat then -- combat après la 2e image : plus rien n'est interrogé
-    enCombat, parImage = true, 0
-    assert(image() == 1 and parImage == 0, "en combat : rien d'interrogé")
-    assert(image() == 0, "en combat : relevé en pause, pas d'image en attente")
-    enCombat = false
-    cadre.onEvent(cadre, "PLAYER_REGEN_ENABLED") -- fin du combat : reprise, une image tout de suite
-    assert(parImage > 0, "reprise après le combat")
-    nImages, maxParImage = nImages + 1, math.max(maxParImage, parImage)
-  end
-until n == 0
-assert(nImages >= 3 and maxParImage <= 60, ("étalé : %d images, %d au plus par image"):format(nImages, maxParImage))
-assert(not demandees[9002], "un métier que le personnage n'a pas n'est pas interrogé")
-local sans = metiers.Minage
-assert(sans.rank == 150 and sans.max == 225, "rang et maximum du métier")
-local n = 0 for _ in pairs(sans.known) do n = n + 1 end
-assert(sans.known[3307] and sans.known[9001] and sans.known[10100] and n == 3, "recettes connues relevées sans fenêtre : " .. n)
-assert(not metiers["Pêche"], "aucune recette connue trouvée : métier pas inventé")
-assert(finis == 1, "fini une fois")
-print("Azeroth Commune : recettes connues sans fenêtre OK")
-
--- Puis la fenêtre de métier s'ouvre (3307 apprise, 3308 non) : sa liste prime, sans doublon ni perte.
-C_Timer.After = function(_, fn) fn() end
-Enum = {}
-C_TradeSkillUI = { -- fenêtre de métier ouverte : une recette apprise, une pas encore apprise
-  GetBaseProfessionInfo = function() return { professionName = "Minage", skillLevel = 140, maxSkillLevel = 225 } end,
-  GetAllRecipeIDs = function() return { 3307, 3308 } end,
-  GetRecipeInfo = function(id) return { name = id == 3307 and "Fondre le fer" or "Fondre l'or", learned = id == 3307, relativeDifficulty = 0 } end,
-  GetRecipeSchematic = function(id) return { outputItemID = id == 3307 and 3575 or 3577, quantityMin = 1, quantityMax = 1,
-    reagentSlotSchematics = { { reagents = { { itemID = id == 3307 and 2772 or 2776 } }, quantityRequired = 1, required = true } } } end,
-}
-local fen = assert(ns.releverRecettes())
-assert(fen.recettes[3307].output == 3575 and fen.recettes[3307].reagents[1].id == 2772 and fen.recettes[3308], "recettes lues, apprises ou non")
-local apres = ns.rangerRecettes(metiers, fen)
-n = 0 for _ in pairs(apres.known) do n = n + 1 end
-assert(apres.known[3307] == "optimal" and not apres.known[3308] and apres.rank == 140, "la fenêtre prime")
-assert(apres.known[9001] and apres.known[10100] and n == 3, "rien de perdu, rien en double : " .. n)
--- Fenêtre déjà relevée, relevé sans fenêtre ensuite (ex. ouverte pendant le relevé) : rien d'écrasé.
-ns.releverRecettesSansFenetre(metiers, vues)
-assert(metiers.Minage.known[3307] == "optimal", "la difficulté lue en fenêtre reste")
-C_TradeSkillUI = nil
-print("Azeroth Commune : fenêtre après le relevé sans fenêtre OK")
+lancerModule("Recettes", "sansFenetre", { ns = ns, lib = lib, cadre = cadres.recettes })
 
 ---------------------------------------------------------------------------------------------------
 -- Outils communs (Interface.lua, Capture.lua) : tri des tableaux, montants, noms d'objets, pages et grilles d'export.
 charger("Interface")
+charger("Objets")
 charger("Capture")
 
 -- Tri : par colonne, cases vides toujours en bas, égalités dans l'ordre d'arrivée.
@@ -503,58 +301,9 @@ assert(lib.Argent(5) == "moderne 5", "l'API moderne d'abord")
 C_CurrencyInfo = nil
 print("Azeroth Commune : montants OK")
 
--- Noms d'objets (AC.Objet, AC.NomObjet) : le relevé (ici rien), puis le client, sinon demandé au serveur une fois par session
--- et retenu pour la session à son arrivée.
-local client, demandesServeur = { [3] = { "Cuivre", "|lien3|" } }, {}
-C_Item = { GetItemInfo = function(id) local i = client[id]; if i then return i[1], i[2] end end,
-  RequestLoadItemDataByID = function(id) demandesServeur[#demandesServeur + 1] = id end }
-assert(lib.NomObjet(3) == "|lien3|" and lib.Objet(3).nom == "Cuivre" and #demandesServeur == 0, "connu du client : son lien, rien de demandé")
-assert(lib.NomObjet(4) == "objet 4" and lib.NomObjet(4) == "objet 4" and lib.Objet(4) == nil)
-assert(#demandesServeur == 1 and demandesServeur[1] == 4, "demandé une seule fois au serveur")
-client[4] = { "Épice", "|lien4|" }
-local cadreObjets = cadres[#cadres] -- le cadre privé d'Interface.lua, créé à la première demande au serveur
-cadreObjets.onEvent(cadreObjets, "ITEM_DATA_LOAD_RESULT", 4, true)
-client[4] = nil -- sorti du cache du jeu : retenu pour la session
-assert(ns.objetsDeSession[4].link == "|lien4|" and lib.NomObjet(4) == "|lien4|", "nom arrivé : retenu pour la session")
--- Trouver un objet : un lien, un ID, le nom exact d'un objet (sans casse), à défaut le nom d'une recette (son produit).
-ns.lire.objets = function() return { [1] = { name = "Barre de fer", link = "|lien1|" }, [2] = { name = "Toile de lin" } } end
-ns.lire["base des recettes"] = function() return { [7] = { name = "Fonte du cuivre", output = 2840 } } end
-assert(lib.TrouverObjet("|Hitem:2589:0|h") == 2589 and lib.TrouverObjet("42") == 42, "lien, ID")
-assert(lib.TrouverObjet("barre DE fer") == 1 and lib.TrouverObjet("fonte du cuivre") == 2840, "nom d'objet, nom de recette")
-assert(lib.TrouverObjet("rien") == nil)
-fausseBase()
-print("Azeroth Commune : noms d'objets OK")
+lancerModule("Objets", "noms", { ns = ns, lib = lib, cadres = cadres, fausseBase = fausseBase })
 
--- Recherche d'objets (#49) : objets vus et objets fabriqués de la base des recettes, sans doublon ; fabricables d'abord,
--- puis ceux qui commencent par le texte, puis les noms courts, puis l'ID. L'index est refait au plus toutes les 5 s.
-do
-local horloge = 0
-GetTime = function() return horloge end
-ns.lire.objets = function() return { [1] = { name = "Barre de bronze" }, [2] = { name = "Bronze" },
-  [3] = { name = "Lame en bronze" }, [4] = { name = "Fer" }, [5] = {} } end
-ns.lire["base des recettes"] = function() return { [9] = { name = "Lame en bronze", output = 3 },
-  [8] = { name = "Cuirasse changeante", output = 210794 } } end
-local trouves = lib.ChercherObjets("  BRON ")
-assert(#trouves == 3 and trouves[1].id == 3 and trouves[1].fabricable and trouves[2].id == 2 and trouves[3].id == 1
-  and not trouves[2].fabricable, "ordre, sans doublon")
-assert(trouves[1].name == "Lame en bronze", trouves[1].name)
-local change = lib.ChercherObjets("chang")
-assert(#change == 1 and change[1].id == 210794 and change[1].name == "Cuirasse changeante" and change[1].fabricable,
-  "objet fabriqué jamais vu : trouvé par le nom de sa recette")
-assert(#lib.ChercherObjets("b") == 0 and #lib.ChercherObjets(nil) == 0, "au moins 2 lettres")
-assert(#lib.ChercherObjets("bron", 1) == 1 and lib.ChercherObjets("bron", 1)[1].id == 3, "en nombre limité")
-local beaucoup = {}
-for i = 1, 20 do beaucoup[100 + i] = { name = "Objet " .. i } end
-ns.lire.objets = function() return beaucoup end
-assert(#lib.ChercherObjets("objet") == 0, "index gardé moins de 5 s")
-horloge = 5
-assert(#lib.ChercherObjets("objet") == 8 and #lib.ChercherObjets("objet", 30) == 20, "8 par défaut")
-ns.lire.objets, ns.lire["base des recettes"] = function() return nil end, function() return {} end
-horloge = 10
-assert(#lib.ChercherObjets("objet") == 0, "rien de relevé : rien")
-GetTime = nil
-end
-print("Azeroth Commune : recherche d'objets OK")
+lancerModule("Objets", "recherche", { ns = ns, lib = lib })
 
 -- Export : pages (en-tête + morceau), grille de couleurs, et retour grille -> octets -> donnée, comme le décodeur.
 local N = ns.EXPORT_N
@@ -771,43 +520,11 @@ lib.Regrouper({ nom = "Seul", ouvrir = function() ouverts[#ouverts + 1] = "seul"
 connexion()
 etat.boutons[1].scripts.OnClick(etat.boutons[1], "LeftButton")
 assert(ouverts[1] == "seul" and #etat.menus == 0, "seul avec des outils : le clic l'ouvre")
-NegoceLedgerFrame, ns.exportsSocle = nil, nil
+NegoceLedgerFrame, ns.exportsSocle = nil, {}
 print("Azeroth Commune : outils et exports des add-ons regroupés OK")
 
--- Prix d'achat (Negoce#14, LibCommune#27 ; la question AC.PrixAchat, Questions.lua) : le moins cher entre marchand et HV,
--- palier par palier ; règle reprise de Handshake. Marchands : le moins cher à l'unité, hors stock limité et monnaies spéciales.
-charger("Questions")
-GetTime = function() return 0 end -- les lignes de l'HV et les prix des marchands sont gardés le temps d'une image
-local hvTest = {
-  [3575] = { tiers = { { price = 300, qty = 10 }, { price = 310, qty = 30 } }, qty = 40 }, -- barres : deux paliers
-  [2772] = { tiers = { { price = 100, qty = 5 } }, qty = 5 },                             -- minerai : pas assez
-  [2880] = { min = 500, qty = 50 },                                                       -- sans paliers
-}
-fausseBase({ ["cours de l'HV"] = function() return { hv = { ["6942-Alliance"] = { items = hvTest } } } end,
-  marchands = function() return {
-    [1] = { items = { { id = 2880, price = 600, stack = 5 }, { id = 159, price = 25 } } },
-    [2] = { items = { { id = 2880, price = 100, limited = true }, { id = 159, price = 30 }, { id = 17, price = 10, cost_items = { 1 } } } },
-  } end })
-ns.viderCache()
-local c, src, partiel = lib.PrixAchat(3575, 20)
-assert(c == 10 * 300 + 10 * 310 and src == "HV" and partiel == false, "palier par palier : " .. tostring(c))
-c, src, partiel = lib.PrixAchat(2772, 8)
-assert(c == 8 * 100 and src == "HV" and partiel == true, "pas assez à l'HV : reste au dernier palier, partiel")
-c, src = lib.PrixAchat(2880, 2)
-assert(c == 240 and src == "marchand", "marchand moins cher que l'HV, à l'unité, hors stock limité : " .. tostring(c))
-c, src = lib.PrixAchat(159, 2)
-assert(c == 50 and src == "marchand", "le marchand le moins cher")
-assert(lib.PrixAchat(17, 1) == nil, "payé en monnaie spéciale : pas un prix d'achat")
-assert(lib.PrixAchat(1, 3) == nil, "ni marchand ni HV : rien")
-hvTest[9] = { tiers = {} }
-assert(lib.PrixAchat(9, 1) == nil, "paliers vides : rien, sans erreur")
--- Sans scan du socle, par un fournisseur sans paliers ni quantité (Auctionator) : son prix pour tout.
-fausseBase()
-ns.viderCache()
-Auctionator = fausseAPI()
-c, src, partiel = lib.PrixAchat(2772, 3)
-assert(c == 3 * 95 and src == "HV" and not partiel, "par Auctionator : " .. tostring(c))
-print("Azeroth Commune : prix d'achat OK")
+charger("Marchands")
+lancerModule("HV", "prixAchat", { ns = ns, lib = lib, fausseBase = fausseBase })
 
 -- Sondes des autres relevés (LibCommune#31) : sacs, recettes, noms d'objets, fournisseurs de prix. Une réponse de forme
 -- inattendue met la sonde au rouge avec un seul avertissement, sans changer la valeur rendue ; un relevé en masse ne vérifie
@@ -825,126 +542,13 @@ do
     assert(#dits == avant + 1 and dits[#dits]:find(nom, 1, true), nom .. " : un seul avertissement, " .. (#dits - avant))
   end
 
-  -- Sacs (sans contexte : relancés par RelancerSondes) : un nombre d'emplacements ; un objet a son ID et son lien.
-  local LIEN = "|cffffffff|Hitem:2772::::::::60:::::::|h[Minerai de fer]|h|r"
-  Enum = { BagIndex = { Backpack = 0, Bag_1 = 1 } }
-  local sac = { [0] = { false, { itemID = 2772, stackCount = 5, hyperlink = LIEN } }, [1] = {} }
-  local taille = function(b) return #sac[b] end
-  C_Container = { GetContainerNumSlots = function(b) return taille(b) end, GetContainerItemInfo = function(b, s) return sac[b][s] or nil end }
-  ns.sondes["emplacements d'un conteneur"], ns.sondes["objet d'un conteneur"] = nil, nil
-  local relance = lib.RelancerSondes()
-  assert(relance["emplacements d'un conteneur"].etat == "vert" and relance["objet d'un conteneur"].etat == "vert", "sacs relancés : verts")
-  assert(relance["objet d'un conteneur"].valeur[1] == 2772 and relance["objet d'un conteneur"].valeur[2] == LIEN, "valeur : ID et lien")
-  sac[0][2] = { itemID = 2772, stackCount = 5 } -- sans lien
-  rougeUneFois("objet d'un conteneur", function() lib.Conteneurs(lib.EstSac) end)
-  local lu = lib.Conteneurs(lib.EstSac).Backpack.items[1]
-  assert(lu.id == 2772 and lu.count == 5 and lu.link == nil, "objet sans lien : rendu tel quel")
-  sac[0][2] = { itemID = 2772, stackCount = 5, hyperlink = LIEN }
-  taille = function() return nil end
-  rougeUneFois("emplacements d'un conteneur", function() lib.Conteneurs(lib.EstSac) end)
-  assert(next(lib.Conteneurs(lib.EstSac)) == nil, "pas de nombre d'emplacements : rien de lu, comme avant")
-  taille = function(b) return #sac[b] end
-  assert(lib.RelancerSondes()["emplacements d'un conteneur"].etat == "vert", "le nombre revient : verte")
+  lancerModule("Personnage", "sondesSacs", { ns = ns, lib = lib, etat = etat, rougeUneFois = rougeUneFois })
 
-  -- Recettes (fenêtre ouverte : pas relancées) : la fiche de la première recette lisible a un nom, un produit (sauf un
-  -- enchantement) et des composants ; les lignes suivantes ne sont pas vérifiées.
-  Enum = {}
-  local fiches = {
-    [3307] = { outputItemID = 3575, reagentSlotSchematics = { { reagents = { { itemID = 2772 } }, quantityRequired = 1 } } },
-    [3308] = { outputItemID = 3577, reagentSlotSchematics = { { reagents = { { itemID = 2776 } }, quantityRequired = 1 } } },
-  }
-  C_TradeSkillUI = {
-    GetBaseProfessionInfo = function() return { professionName = "Minage", skillLevel = 140, maxSkillLevel = 225 } end,
-    GetAllRecipeIDs = function() return { 3307, 3308 } end,
-    GetRecipeInfo = function(id) return { name = "Recette " .. id, learned = true, relativeDifficulty = 0, isEnchantingRecipe = id == 7 } end,
-    GetRecipeSchematic = function(id) return fiches[id] end,
-  }
-  ns.sondes.recettes = nil
-  assert(lib.RelancerSondes().recettes.etat == "pas encore vue", "recettes sans fenêtre : pas relancées, pas encore vues")
-  assert(ns.releverRecettes() and etat("recettes") == "vert", "recettes : verte")
-  fiches[3308] = { reagentSlotSchematics = {} } -- 2e ligne cassée : pas vérifiée
-  assert(ns.releverRecettes() and etat("recettes") == "vert", "seule la première ligne est vérifiée")
-  fiches[3307] = { reagentSlotSchematics = {} } -- ni produit ni composants
-  rougeUneFois("recettes", function() ns.releverRecettes() end)
-  local r = ns.releverRecettes()
-  assert(r.recettes[3307] and r.recettes[3307].output == nil and #r.recettes[3307].reagents == 0 and r.total == 2, "recette rendue telle quelle")
-  C_TradeSkillUI.GetAllRecipeIDs = function() return { 7 } end -- un enchantement : pas de produit, c'est attendu
-  fiches[7] = { reagentSlotSchematics = { { reagents = { { itemID = 10940 } }, quantityRequired = 1 } } }
-  assert(ns.releverRecettes() and etat("recettes") == "vert", "enchantement sans produit : verte")
-  C_TradeSkillUI = nil
+  lancerModule("Recettes", "sondesRecettes", { ns = ns, lib = lib, etat = etat, rougeUneFois = rougeUneFois })
 
-  -- Noms d'objets (un objet en cache : pas relancés) : le client rend son nom ; un objet pas encore en cache n'est pas vérifié.
-  local client = { [3] = { "Cuivre", "|lien3|" } }
-  C_Item = { GetItemInfo = function(id) local i = client[id]; if i then return i[1], i[2] end end, RequestLoadItemDataByID = noop }
-  ns.sondes["nom d'objet"] = nil
-  assert(lib.NomObjet(99) == "objet 99" and etat("nom d'objet") == "pas encore vue", "pas en cache : pas vérifié")
-  assert(lib.NomObjet(3) == "|lien3|" and etat("nom d'objet") == "vert", "en cache : verte")
-  client[5] = { "", "|lien5|" }
-  rougeUneFois("nom d'objet", function() lib.NomObjet(5) end)
-  assert(lib.NomObjet(5) == "|lien5|", "nom vide : lien rendu tel quel")
-  -- Le serveur dit l'avoir envoyé (ITEM_DATA_LOAD_RESULT réussi) et le client ne rend rien : rouge aussi.
-  lib.Objet(6) -- pas en cache : demandé au serveur
-  rougeUneFois("nom d'objet", function() cadreObjets.onEvent(cadreObjets, "ITEM_DATA_LOAD_RESULT", 6, true) end)
-  ns.sondes["nom d'objet"] = nil
-  lib.Objet(8)
-  cadreObjets.onEvent(cadreObjets, "ITEM_DATA_LOAD_RESULT", 8, false) -- objet inexistant : le serveur dit non
-  assert(etat("nom d'objet") == "pas encore vue", "chargement refusé : pas vérifié")
+  lancerModule("Objets", "sondesNoms", { ns = ns, lib = lib, etat = etat, rougeUneFois = rougeUneFois })
 
-  -- Fournisseurs de prix, quand ils sont présents : leur API rend un prix numérique ou rien ; la première ligne seulement.
-  fausseBase()
-  AuctionDBForeverSaved, TSM_API = nil, nil
-  for _, nom in ipairs({ "prix Auctionator", "prix TSM", "prix AuctionDB" }) do ns.sondes[nom] = nil end
-  local avant = #dits
-  Auctionator = fausseAPI()
-  local hv = lireHV()
-  assert(hv.objet(2772).min == 95 and etat("prix Auctionator") == "vert", "Auctionator : verte")
-  for _, nom in ipairs({ "prix TSM", "prix AuctionDB" }) do
-    assert(lib.RelancerSondes()[nom].etat == "pas encore vue", "fournisseur absent : pas encore vue, " .. nom)
-  end
-  assert(#dits == avant, "fournisseur absent : aucun avertissement")
-  PRIX[2840] = "40" -- 2e ligne d'une lecture : pas vérifiée
-  assert(hv.objet(2840).min == "40" and etat("prix Auctionator") == "vert", "seule la première ligne est vérifiée")
-  rougeUneFois("prix Auctionator", function() lireHV().objet(2840) end)
-  assert(lireHV().objet(2840).min == "40", "prix pas numérique : rendu tel quel")
-  PRIX[2840], Auctionator = 40, nil
-  TSM_API = { GetCustomPriceValue = function() return 88 end }
-  assert(lireHV().objet(2772).min == 88 and etat("prix TSM") == "vert", "TSM : verte")
-  TSM_API.GetCustomPriceValue = function() return { 88 } end
-  rougeUneFois("prix TSM", function() lireHV().objet(2772) end)
-  TSM_API = nil
-  local maison = { scans = { { os.time() } }, items = { [2772] = ("%d,90,95,300"):format(os.time()), [2840] = 42 } }
-  AuctionDBForeverSaved = { houses = { ["na-forever-rp Alliance"] = maison } }
-  assert(lireHV().objet(2772).min == 90 and etat("prix AuctionDB") == "vert", "AuctionDB : verte")
-  assert(lireHV().objet(1) == nil and etat("prix AuctionDB") == "vert", "objet absent d'AuctionDB : rien, verte")
-  rougeUneFois("prix AuctionDB", function() lireHV().objet(2840) end)
-  assert(lireHV().objet(2840) == nil, "point illisible : rien rendu, comme avant")
-  AuctionDBForeverSaved = nil
-
-  -- La première ligne non nulle d'une lecture est vérifiée (#45) : une lecture qui commence par un objet sans prix ne
-  -- passe pas au vert sans avoir vu le format ; deux lignes sans prix : « pas encore vue ».
-  local function lecture(premier, second) local hv = lireHV(); hv.objet(premier); hv.objet(second) end
-  local fournisseurs = {
-    { "prix Auctionator", function() Auctionator = fausseAPI() end, function() Auctionator = nil end },
-    { "prix TSM", function() TSM_API = { GetCustomPriceValue = function(_, i) return PRIX[tonumber(i:match("%d+"))] end } end,
-      function() TSM_API = nil end },
-    { "prix AuctionDB", function()
-        local items = {}
-        for id, p in pairs(PRIX) do items[id] = type(p) == "number" and ("%d,%d,1,1"):format(os.time(), p) or p end
-        AuctionDBForeverSaved = { houses = { ["na-forever-rp Alliance"] = { scans = { { os.time() } }, items = items } } }
-      end, function() AuctionDBForeverSaved = nil end },
-  }
-  for _, f in ipairs(fournisseurs) do
-    local nom, poser, oter = f[1], f[2], f[3]
-    PRIX[2840] = "40" -- mal formé
-    poser()
-    ns.sondes[nom] = nil
-    lecture(1, 2)
-    assert(etat(nom) == "pas encore vue", nom .. " : deux lignes sans prix, pas encore vue")
-    lecture(1, 2840)
-    assert(etat(nom) == "rouge", nom .. " : 1re ligne sans prix, 2e mal formée : rouge, " .. etat(nom))
-    PRIX[2840] = 40
-    oter()
-  end
+  lancerModule("HV", "sondesFournisseurs", { ns = ns, lib = lib, fausseBase = fausseBase, dits = dits, etat = etat, rougeUneFois = rougeUneFois })
 
   print = vraiPrint
 end
@@ -961,6 +565,19 @@ function interfaceDocumentee()
     for nom in ligne:gmatch("AC[.:]([%a_][%w_]*)") do noms[nom] = true end
   end
   return noms
+end
+-- Les relevés sans sonde (#131) : pour chaque type déclaré (gns.types), un relevé (champ de son rangement, sa SavedVariable)
+-- qui ne nomme pas dans t.sondes une sonde déclarée (sondes : lib.Sondes()). Rend { « type : relevé », … }, triés.
+function relevesSansSonde(gns, sondes)
+  local out = {}
+  for _, t in ipairs(gns.types) do
+    for _, r in ipairs(gns.relevesDu(t)) do
+      local s = t.sondes and t.sondes[r]
+      if not (s and sondes[s]) then out[#out + 1] = t.nom .. " : " .. r end
+    end
+  end
+  table.sort(out)
+  return out
 end
 function verifierGlobalDocumente(lib, documentes)
   documentes = documentes or interfaceDocumentee()
@@ -994,7 +611,7 @@ function lireBase(gns, t, perso)
 end
 
 ---------------------------------------------------------------------------------------------------
--- La base (l'ex-GameData : Base.lua, Commerce.lua, Souscriptions.lua), chargée avec le reste du socle dans un espace de
+-- La base (l'ex-GameData : Souscriptions.lua et les modules), chargée avec le reste du socle dans un espace de
 -- noms neuf. Simule juste ce qu'il faut de l'API WoW pour le filtre des conteneurs, le scan des objets, le commerce.
 do
 AzerothCommune = nil
@@ -1028,65 +645,15 @@ C_Item = {
   RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
 }
 
--- Le socle dans l'ordre de sa TOC, jusqu'à Base.lua ; Commerce.lua et Souscriptions.lua plus bas.
+-- Le socle : le noyau, Personnage et Objets ; Recettes, Marchands, HV et Quêtes plus bas.
 local function charger(f, gns) assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", gns or ns) end
-for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Fournisseurs", "Base" }) do charger(f) end
+for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Personnage", "Objets", "Souscriptions" }) do charger(f) end
 -- Un export du socle (AzerothCommune.Exports), par sa clé.
 local function export(cle)
   for _, e in ipairs(AzerothCommune.Exports()) do if e.cle == cle then return e end end
 end
 
-AzerothCommuneItems, AzerothCommuneDB = {}, { lots = {} }
-ns.itemsReady()
-ns.itemTick()
-local items = AzerothCommuneItems.items
-assert(items[1] and items[2] and items[5] and not items[3], "catalogue local")
-assert(items[1].name == "Casque" and items[1].price == 50, "objet en cache enregistré tout de suite")
-assert(items[1].slot == "INVTYPE_HEAD" and items[1].class == 4)
-assert(#requested == 2 and requested[1] == 2 and requested[2] == 5, "seuls les objets hors cache sont demandés")
-assert(AzerothCommuneItems.next_id == 2001)
-
-ns.itemLoaded(5, false)
-assert(items[5].unknown, "inconnu du serveur : marqué pour ne pas redemander")
-ns.itemTick() -- rien de neuf à demander
-assert(#requested == 2)
-
--- Borne du balayage (#56) : posée à la connexion (itemsReady), quand le catalogue des objets est chargé ; son plus grand
--- ID et une marge de 5 000, sinon (repo cloné tel quel) 300 000, qui couvre Forever.
-do
-local avant = AzerothCommuneItems
-local function balayerDepuis(id)
-  AzerothCommuneItems = {}
-  ns.itemsReady()
-  AzerothCommuneItems.next_id = id
-  ns.itemTick(); ns.itemTick()
-  return AzerothCommuneItems.next_id
-end
-assert(balayerDepuis(299001) == 300001, "sans catalogue : jusqu'à 300 000, pas plus loin")
-ns.catalogueObjets = { [7] = {}, [291005] = {} }
-assert(balayerDepuis(295001) == 296006, "avec le catalogue : son plus grand ID (291 005) et 5 000 de marge")
-ns.catalogueObjets = {}
-assert(balayerDepuis(299001) == 300001, "catalogue vide : comme sans catalogue")
-ns.catalogueObjets = nil
-balayerDepuis(1)
-AzerothCommuneItems = avant
-end
-
--- Commerce : clés de recettes, et agrégation des enchères en prix unitaires et paliers.
-charger("Commerce")
-assert(ns.itemIDOf("|cff|Hitem:3575::::|h[Barre de fer]|h|r") == 3575)
-assert(ns.recipeKey("|Henchant:3307|h[Fondre le fer]|h", "Minage", "Fondre le fer") == 3307)
-assert(ns.recipeKey(nil, "Minage", "Fondre le fer") == "Minage:Fondre le fer")
-local m = ns.aggregate({
-  { id = 2772, count = 20, buyout = 2000 },  -- 100 l'unité
-  { id = 2772, count = 5, buyout = 400 },    -- 80 l'unité : le moins cher
-  { id = 2772, count = 10, buyout = 1000 },  -- 100 : même palier que le premier
-  { id = 2772, count = 1, buyout = 0 },      -- enchère sans achat immédiat : ignorée
-  { id = 3575, count = 0, buyout = 150 },    -- quantité 0 lue comme 1
-})
-assert(m[2772].min == 80 and m[2772].qty == 35 and m[2772].auctions == 3)
-assert(#m[2772].tiers == 2 and m[2772].tiers[1].price == 80 and m[2772].tiers[2].qty == 30)
-assert(m[3575].min == 150)
+lancerModule("Objets", "balayage", { ns = ns, requested = requested })
 
 -- Fenêtre de métier simulée (API moderne de Forever) : recette apprise et recette pas encore apprise.
 AzerothCommuneDB = { recipes = {}, errors = {}, chars = {}, lots = {} }
@@ -1102,559 +669,34 @@ local c = { errors = {}, lots = {} }
 ns.run = function(_, fn) fn(c) end
 local frames = {}
 CreateFrame = function() local fr = { RegisterEvent = noop }; fr.SetScript = function(self, _, fn) self.fn = fn end; frames[#frames + 1] = fr; return fr end
-charger("Commerce")
-local commerce = frames[#frames]
+charger("Recettes")
+local cadreRec = frames[#frames]
+charger("Marchands")
+cadreMarchands = frames[#frames] -- global : check.lua est à 200 locales
+charger("HV")
+cadreHV = frames[#frames] -- global : check.lua est à 200 locales
+-- Commerce : clés de recettes, et agrégation des enchères en prix unitaires et paliers (HV.lua).
+assert(ns.itemIDOf("|cff|Hitem:3575::::|h[Barre de fer]|h|r") == 3575)
+assert(ns.recipeKey("|Henchant:3307|h[Fondre le fer]|h", "Minage", "Fondre le fer") == 3307)
+assert(ns.recipeKey(nil, "Minage", "Fondre le fer") == "Minage:Fondre le fer")
+lancerModule("HV", "agregation", { ns = ns })
+
 -- Rien n'est relevé sans souscription (Souscriptions.lua, testé plus bas) : ici, souscription à tous les types.
 time = os.time
 charger("QuetesQuestieDB")
-charger("Souscriptions")
+charger("Quetes")
 for nom in pairs(ns.rangement) do ns.souscrire(nom) end
-commerce.fn(commerce, "TRADE_SKILL_LIST_UPDATE")
-local r = AzerothCommuneDB.recipes[3307]
-assert(r and r.output == 3575 and r.reagents[1].id == 2772 and r.reagents[1].qty == 1, "recette lue")
-assert(AzerothCommuneDB.recipes[3308] and AzerothCommuneDB.recipes[3308].output == 3577, "recette pas encore apprise : lue aussi")
-assert(c.recipes.Minage.rank == 140 and c.recipes.Minage.known[3307] == "optimal" and not c.recipes.Minage.known[3308])
--- Ce que lit LibCommune (type « recettes connues ») : les recettes vues et, par perso, ses métiers.
-AzerothCommuneDB.chars["Belegard-Test"], AzerothCommuneDB.chars["Sans-Metier"] = c, { errors = {} }
-local rc = ns.lire["recettes connues"]()
-assert(rc.recettes[3307].output == 3575 and rc.persos["Belegard-Test"].Minage.known[3307], "recettes connues pour la lib")
-assert(rc.persos["Sans-Metier"] == nil, "un perso sans métier relevé n'apparaît pas")
-assert(lireBase(ns, "recettes connues", "Belegard-Test").persos["Belegard-Test"].Minage, "lu par la lib")
--- Base des recettes (#48, #54) : les recettes vues d'abord (3307 et 3308, relevé direct), la réserve extraite du client
--- (RecettesReserve.lua, générée, privée au socle : ns.recettesReserve) pour les objets qu'aucune recette vue
--- ne fabrique, chaque ligne de la réserve marquée « extrait du client », avec les seuils jaune et gris du client. La
--- compétence requise, que la fenêtre ne donne pas, vient de la réserve.
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140 },        -- vue aussi : la vue gagne
-  [9003] = { 3577, 1, 1, "Minage", "Barre d'or (réserve)", { 2776, 1 }, 155, 160, 170 }, -- même objet que la vue 3308 : écartée
-  [9002] = { 4255, 1, 2, "Travail du cuir", "Armure verte en cuir", { 4234, 9, 2321, 2 }, 175, 180, 200 },
-}
-ns.recettesReserveLot = { provenance = "extrait du client", build = 64000, version = "1.16.1.64000", date = "2026-11-21" }
-local br, lotBr = lireBase(ns, "base des recettes")
-assert(br[3307].name == "Fondre le fer" and br[3307].provenance == nil and br[3307].level == 125, "recette vue, sa compétence requise de la réserve")
-assert(AzerothCommuneDB.recipes[3307].level == nil, "la base des recettes vues n'est pas touchée")
-assert(br[3308] and br[9003] == nil, "même objet qu'une recette vue : la réserve ne la double pas")
-local cuir = br[9002]
-assert(cuir and cuir.provenance == "extrait du client" and cuir.profession == "Travail du cuir" and cuir.output == 4255
-  and cuir.made_min == 1 and cuir.made_max == 2 and cuir.level == 175 and cuir.reagents[2].id == 2321
-  and cuir.reagents[2].qty == 2 and cuir.reagents[1].qty == 9, "recette de la réserve, dans la forme des recettes vues")
-assert(cuir.yellow == 180 and cuir.grey == 200 and br[3307].yellow == 130 and br[3307].grey == 140,
-  "seuils jaune et gris de la réserve, aussi pour une recette vue (Maîtrise en a besoin)")
-assert(lotBr.provenance == "relevé direct", "lot mixte : la provenance la plus fiable")
--- #64 : chaque recette de la réserve porte sa source, la provenance de cette source, le prix du patron (nil sans) et son
--- temps de recharge (secondes) ; une recette vue que la réserve connaît les prend aussi. Un enchantement (sans objet
--- produit) entre dans la base sans casser l'index par objet.
-assert(cuir.source == nil and cuir.cooldown == nil, "réserve d'avant #64 : pas de source")
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "source externe", 0, 0 },
-  [9002] = { 4255, 1, 2, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175, 180, 200, "patron vendu", "source externe", 12000, 0 },
-  [18560] = { 14342, 1, 1, "Couture", "Etoffe lunaire", { 14256, 2 }, 250, 270, 300, "patron vendu", "source externe", 20000, 342000 },
-  [13501] = { nil, 1, 1, "Enchantement", "Ench. de bracelets (Endurance inférieure)", { 11083, 1 }, 130, 155, 195, "maître", "source externe", 0, 0 },
-  [9005] = { nil, 1, 1, "Enchantement", "Ench. de cape (réserve)", { 11083, 2 }, 70, 90, 130, "inconnue", "source externe", 0, 0 },
-}
-br = lireBase(ns, "base des recettes")
-assert(br[9002].source == "patron vendu" and br[9002].source_provenance == "source externe" and br[9002].pattern_price == 12000
-  and br[9002].cooldown == 0, "patron vendu, son prix, sans recharge")
-assert(br[18560].cooldown == 342000, "recharge de l'étoffe lunaire : 95 h")
-assert(br[3307].source == "maître" and br[3307].pattern_price == nil and br[3307].level == 125 and br[3307].provenance == nil,
-  "recette vue : la source de la réserve, sans prix de patron")
-local ench = br[13501]
-assert(ench and ench.output == nil and ench.reagents[1].id == 11083 and ench.level == 130 and ench.yellow == 155
-  and ench.source == "maître", "enchantement : sans objet produit, avec composants, seuils et source")
-assert(br[9005], "deux enchantements : l'un ne cache pas l'autre")
-assert(AzerothCommune.TrouverObjet("Ench. de bracelets (Endurance inférieure)", {}, br) == nil
-  and AzerothCommune.TrouverObjet("Etoffe lunaire", {}, br) == 14342, "un enchantement n'est pas un objet")
--- #67 : la condition d'accès de la réserve (14e champ : spécialisation, réputation, plus enseignée) est exposée, sur une recette
--- de la réserve et sur une recette vue ; absente (nil) sinon.
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "source externe", 0, 0 },
-  [19053] = { 15074, 1, 1, "Travail du cuir", "Gants chimériques", { 8170, 6 }, 260, 260, 280, "patron vendu", "source externe", 12000, 0,
-    "spécialisation : travail du cuir tribal" },
-  [18560] = { 14342, 1, 1, "Couture", "Etoffe lunaire", { 14256, 2 }, 250, 270, 300, "patron vendu", "source externe", 20000, 342000, "réputation : Aube d'argent" },
-}
-AzerothCommuneDB.recipes[3307].condition = nil
-br = lireBase(ns, "base des recettes")
-assert(br[19053].condition == "spécialisation : travail du cuir tribal" and br[18560].condition == "réputation : Aube d'argent"
-  and br[3307].condition == nil, "condition de la réserve exposée, nil sans")
-ns.recettesReserve = { [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "retirée", "extrait du client", 0, 0, "plus enseignée" } }
-br = lireBase(ns, "base des recettes")
-assert(br[3307].condition == "plus enseignée" and br[3307].name == "Fondre le fer" and AzerothCommuneDB.recipes[3307].condition == nil,
-  "une recette vue en prend la condition, sur une copie")
--- Maitrise#15 : l'objet patron de la réserve (15e champ, nil entre condition et patron quand la recette n'a pas de condition) est
--- exposé sur une recette de la réserve et, sur une copie, sur une recette vue ; nil sans.
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "source externe", 0, 0 },
-  [2158] = { 2307, 1, 1, "Travail du cuir", "Bottes élégantes en cuir", { 2318, 7, 2320, 2 }, 90, 95, 125, "inconnue", "source externe", 0, 0, nil, 2406 },
-  [19053] = { 15074, 1, 1, "Travail du cuir", "Gants chimériques", { 8170, 6 }, 260, 260, 280, "patron vendu", "source externe", 12000, 0,
-    "spécialisation : travail du cuir tribal", 15750 },
-}
-local vue3307 = AzerothCommuneDB.recipes[3307] -- la recette vue des tests suivants : rendue telle quelle à la fin
-AzerothCommuneDB.recipes[3307].patron = nil
-br = lireBase(ns, "base des recettes")
-assert(br[2158].patron == 2406 and br[2158].condition == nil and br[19053].patron == 15750 and br[19053].condition ~= nil
-  and br[3307].patron == nil, "patron de la réserve exposé, nil sans")
-AzerothCommuneDB.recipes[3307] = nil
-AzerothCommuneDB.recipes[2158] = { profession = "Travail du cuir", name = "Bottes élégantes en cuir", output = 2307, reagents = {} }
-br = lireBase(ns, "base des recettes")
-assert(br[2158].patron == 2406 and AzerothCommuneDB.recipes[2158].patron == nil, "une recette vue en prend le patron, sur une copie")
-AzerothCommuneDB.recipes[2158] = nil
-AzerothCommuneDB.recipes[3307] = vue3307
--- #80 : les marchands du patron (16e champ, liste plate { PNJ, prix, … } ; nil à la place de la condition et du patron absents),
--- joints à la table des PNJ de la réserve (ns.recettesPNJ : nom, carte, x, y, faction) ; prix 0 : inconnu (nil) ; un PNJ hors de
--- la table garde son ID. Nil sans marchand, et copiés sur une recette vue. Les maîtres d'un métier : AC.MaitresDuMetier.
-do
-ns.recettesPNJ = { [254151] = { "Vayn Moongaze", 2521, 63.8, 36 }, [5] = { "Marchand", 1429, 41.8, 67, "Alliance" },
-  [7] = { "Maître", nil, nil, nil, "Horde" } }
-ns.recettesMaitres = { Forge = { 7, 5 } }
-ns.recettesMarchandsLot = { provenance = "source externe", source = "Fabrikao", version = "0.9.1", date = "2026-11-22" }
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "source externe", 0, 0 },
-  [1301421] = { 276992, 1, 1, "Forge", "Cotte de mailles forge-ciel nuageuse", { 2840, 8 }, 60, 65, 70, "patron vendu", "source externe",
-    1250, 0, nil, nil, { 254151, 0 } },
-  [2158] = { 2307, 1, 1, "Travail du cuir", "Bottes élégantes en cuir", { 2318, 7 }, 90, 95, 125, "patron vendu", "source externe", 500, 0,
-    nil, 2406, { 5, 450, 6, 0 } },
-}
-local lotM
-br, lotM = lireBase(ns, "base des recettes")
-assert(lotM.marchands.provenance == "source externe" and lotM.marchands.source == "Fabrikao" and lotM.marchands.version == "0.9.1"
-  and lotM.marchands.date == "2026-11-22", "le lot dit la provenance des marchands : Fabrikao, sa version, la date de ses données")
-lotM.marchands.date = "touché"
-assert(ns.recettesMarchandsLot.date == "2026-11-22", "lot des marchands en copie")
-local vayn = br[1301421].marchands
-assert(#vayn == 1 and vayn[1].pnj == 254151 and vayn[1].nom == "Vayn Moongaze" and vayn[1].prix == nil and vayn[1].carte == 2521
-  and vayn[1].x == 63.8 and vayn[1].y == 36 and vayn[1].faction == nil and br[1301421].source == "patron vendu"
-  and br[1301421].source_provenance == "source externe" and br[1301421].patron == nil and br[1301421].pattern_price == 1250,
-  "patron de Forever lié à la prise : son marchand, sa position, prix inconnu, provenance source externe")
-local bottes = br[2158].marchands
-assert(#bottes == 2 and bottes[1].prix == 450 and bottes[1].faction == "Alliance" and bottes[1].carte == 1429 and br[2158].patron == 2406
-  and bottes[2].pnj == 6 and bottes[2].nom == nil and bottes[2].carte == nil and bottes[2].prix == nil, "deux marchands, un hors de la table des PNJ")
-assert(br[3307].marchands == nil, "aucun marchand connu : nil")
-AzerothCommuneDB.recipes[3307] = nil
-AzerothCommuneDB.recipes[2158] = { profession = "Travail du cuir", name = "Bottes élégantes en cuir", output = 2307, reagents = {} }
-br = lireBase(ns, "base des recettes")
-assert(br[2158].marchands[1].pnj == 5 and AzerothCommuneDB.recipes[2158].marchands == nil, "une recette vue en prend les marchands, sur une copie")
-AzerothCommuneDB.recipes[2158] = nil
-AzerothCommuneDB.recipes[3307] = vue3307
-local forge, lotF = AzerothCommune.MaitresDuMetier("Forge")
-assert(lotF.provenance == "source externe" and lotF.source == "Fabrikao" and lotF.date == "2026-11-22", "maîtres : leur lot")
-assert(#forge == 2 and forge[1].pnj == 7 and forge[1].nom == "Maître" and forge[1].faction == "Horde" and forge[1].carte == nil
-  and forge[2].pnj == 5 and forge[2].carte == 1429 and forge[2].x == 41.8 and forge[2].y == 67, "maîtres de la Forge, dans l'ordre, avec position")
-forge[1].nom = "touché"
-assert(AzerothCommune.MaitresDuMetier("Forge")[1].nom == "Maître" and AzerothCommune.MaitresDuMetier("Pêche") == nil, "copies ; métier inconnu : nil")
+lancerModule("Recettes", "base", { ns = ns, c = c, cadre = cadreRec })
 -- L'état de combat (Combat.lua, #98 ; testé au simulateur, tests/suivi.lua) : chargé ici pour le global documenté.
 charger("Combat")
 assert(AzerothCommune:Suivre("portée", nil) == false and AzerothCommune:Suivre("lecture inconnue", noop) == false, "Suivre : garde de type")
 verifierGlobalDocumente(AzerothCommune) -- la base chargée : MaitresDuMetier, Suivre et NePlusSuivre sont documentés
-ns.recettesPNJ, ns.recettesMaitres, ns.recettesMarchandsLot = nil, nil, nil
-assert(AzerothCommune.MaitresDuMetier("Forge") == nil, "sans réserve : nil")
-end
--- #81 : la provenance de la compétence pour l'apprendre (17e champ ; nil à la place des champs absents avant elle), exposée
--- en level_provenance, copiée sur une recette vue ; nil dans une réserve d'avant #81. #83 : un relevé direct de l'atelier, avec
--- sa date (18e champ, level_date), copiée aussi.
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "relevé direct", 0, 0, nil, nil, nil,
-    "relevé direct", "2026-11-23 23:43:24" },
-  [2666] = { 2857, 1, 1, "Forge", "Ceinture runique en cuivre", { 2840, 10 }, 45, 85, 125, "maître", "source externe", 0, 0, nil, nil, nil, "règle" },
-  [1301421] = { 276992, 1, 1, "Forge", "Cotte de mailles forge-ciel nuageuse", { 2840, 8 }, 60, 65, 70, "patron vendu", "source externe",
-    1250, 0, nil, nil, { 254151, 0 }, "patron" },
-  [1249630] = { 249409, 1, 1, "Alchimie", "Teinture céruléenne", { 249399, 2 }, 50, 50, 90, "maître", "extrait du client", 0, 0, nil, nil, nil, "incertaine" },
-  [9002] = { 4255, 1, 2, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175, 180, 200, "patron vendu", "source externe", 12000, 0 },
-}
-br = lireBase(ns, "base des recettes")
-assert(br[2666].level == 45 and br[2666].level_provenance == "règle" and br[1301421].level_provenance == "patron"
-  and br[1301421].marchands[1].pnj == 254151 and br[1249630].level_provenance == "incertaine" and br[9002].level_provenance == nil,
-  "provenance de la compétence exposée ; nil dans une réserve d'avant #81")
-assert(br[3307].level_provenance == "relevé direct" and br[3307].level_date == "2026-11-23 23:43:24" and br[3307].provenance == nil
-  and br[3307].source_provenance == "relevé direct" and AzerothCommuneDB.recipes[3307].level_provenance == nil
-  and AzerothCommuneDB.recipes[3307].level_date == nil and br[2666].level_date == nil,
-  "une recette vue en prend la provenance de la compétence et la date du relevé, sur une copie ; sans relevé : nil")
--- #70, #71 : le temps d'incantation (19e champ, secondes) et les outils demandés (20e : clés de ns.recettesOutils), rendus
--- { { nom, objets } } ; une recette vue que la réserve connaît les prend aussi ; nil sans.
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "maître", "source externe", 0, 0, nil, nil, nil, nil, nil, 3 },
-  [2666] = { 2857, 1, 1, "Forge", "Ceinture runique en cuivre", { 2840, 10 }, 45, 85, 125, "maître", "source externe", 0, 0, nil, nil, nil,
-    "règle", nil, 8, { 162, -4471 } },
-  [9002] = { 4255, 1, 2, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175, 180, 200, "patron vendu", "source externe", 12000, 0 },
-}
-ns.recettesOutils = { [162] = { "Marteau de forgeron", { 5956, 260811 } }, [-4471] = { "Silex et amadou", { 4471 } } }
-br = lireBase(ns, "base des recettes")
-assert(br[2666].cast == 8 and #br[2666].outils == 2 and br[2666].outils[1].nom == "Marteau de forgeron"
-  and br[2666].outils[1].objets[2] == 260811 and br[2666].outils[2].objets[1] == 4471, "temps d'incantation et outils")
-assert(br[3307].cast == 3 and br[3307].outils == nil and AzerothCommuneDB.recipes[3307].cast == nil, "recette vue : le temps de la réserve, sur une copie")
-assert(br[9002].cast == nil and br[9002].outils == nil, "sans : nil")
-ns.recettesOutils = nil
--- #72 : le relevé des maîtres de métier passe devant la réserve et la copie d'une recette vue. Bouchon : trois recettes de
--- la réserve (patron vendu, ajout de Forever « inconnue », jamais vue chez un maître) et une recette vue (3307).
-ns.recettesReserve = {
-  [3307] = { 3575, 1, 1, "Minage", "Fondre le fer", { 2772, 1 }, 125, 130, 140, "retirée", "extrait du client", 0, 0, "plus enseignée" },
-  [9002] = { 4255, 1, 2, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175, 180, 200, "patron vendu", "source externe", 12000, 0,
-    nil, nil, nil, "relevé direct", "2026-11-01 08:00:00" },
-  [461708] = { 4300, 1, 1, "Forge", "Bottes brillantes en cuivre", { 2840, 4 }, 40, 40, 40, "inconnue", "extrait du client", 0, 0 },
-  [13501] = { nil, 1, 1, "Enchantement", "Ench. de bracelets (Endurance inférieure)", { 11083, 1 }, 130, 155, 195, "patron vendu", "source externe", 500, 0 },
-  [9009] = { 4301, 1, 1, "Forge", "Jamais vue chez un maître", { 2840, 1 }, 60, 70, 80, "maître", "source externe", 0, 0 },
-  -- deux enchantements de même nom (époques différentes) : un service par ce nom est ambigu
-  [9101] = { nil, 1, 1, "Enchantement", "Ench. en double", { 11083, 1 }, 200, 225, 245, "maître", "source externe", 0, 0 },
-  [9102] = { nil, 1, 1, "Enchantement", "Ench. en double", { 11137, 4 }, 300, 320, 360, "inconnue", "source externe", 0, 0 },
-}
-AzerothCommuneDB.trainers = {
-  [1] = { services = {
-    { name = "Minage d'apprenti", cost = 9, skill_rank = 0 },                                      -- compétence, pas une recette : ignorée
-    { name = "Barre de fer", item = 3575, skill = "Minage", skill_rank = 100, cost = 450 },        -- par l'objet enseigné (le nom diffère)
-    { name = "Armure verte en cuir", skill = "Travail du cuir", skill_rank = 150, cost = 800 },    -- par le nom, sans objet
-    { name = "Bottes brillantes en cuivre", item = 4300, skill = "Forge", skill_rank = 35, cost = 60 },
-    { name = "Ench. de bracelets (Endurance inférieure)", skill = "Enchantement", skill_rank = 120, cost = 300 }, -- enchantement : par le nom
-    { name = "Recette inconnue de la base", item = 99999, skill = "Forge", skill_rank = 10, cost = 1 },
-    { name = "Fondre le fer", item = 4300, skill = "Minage", skill_rank = 1, cost = 1 },           -- l'objet est celui d'un autre métier : le nom décide
-    { name = "Ench. en double", skill = "Enchantement", skill_rank = 210, cost = 5 },              -- deux recettes de ce nom : ignoré
-  } },
-  [2] = { seen = "2026-11-24 09:30:00", services = { { name = "Armure verte en cuir", skill = "Travail du cuir", skill_rank = 140, cost = 900 } } }, -- un autre maître, plus bas
-}
-br, lotBr = lireBase(ns, "base des recettes")
-assert(br[3307].level == 1 and br[3307].source == "maître" and br[3307].prix_maitre == 1 and br[3307].condition == nil,
-  "nom exact quand l'objet ne rapproche rien dans le métier ; enseignée par un maître : plus « plus enseignée »")
-assert(br[9002].level == 140 and br[9002].prix_maitre == 900 and br[9002].source == "maître" and br[9002].source_provenance == "relevé direct"
-  and br[9002].level_provenance == "relevé direct" and br[9002].level_date == "2026-11-24 09:30:00"
-  and br[9002].pattern_price == 12000 and br[9002].yellow == 180, "vue chez un maître : sa compétence, son prix et la date de son relevé (même sur un relevé de l'atelier, #83), les autres champs de la réserve gardés ; plusieurs maîtres : le plus bas")
-assert(br[461708].level == 35 and br[461708].source == "maître" and br[461708].source_provenance == "relevé direct"
-  and br[461708].prix_maitre == 60, "recette Forever « inconnue » vendue par un maître : maître")
-assert(br[13501].level == 120 and br[13501].source == "maître" and br[13501].prix_maitre == 300, "enchantement rapproché par son nom")
-assert(br[9009].level == 60 and br[9009].source == "maître" and br[9009].source_provenance == "source externe" and br[9009].prix_maitre == nil,
-  "jamais vue chez un maître : valeurs de la réserve")
-assert(br[9101].level == 200 and br[9101].prix_maitre == nil and br[9102].level == 300 and br[9102].source == "inconnue",
-  "service ambigu (deux recettes de ce nom) : ignoré, rien n'est deviné")
-assert(lotBr.provenance == "relevé direct", "un maître relevé : lot en relevé direct")
-local avant = AzerothCommuneDB.trainers
-AzerothCommuneDB.trainers = nil
-br, lotBr = lireBase(ns, "base des recettes")
-assert(br[9002].level == 175 and br[9002].source == "patron vendu" and br[9002].prix_maitre == nil and br[461708].source == "inconnue"
-  and br[9002].level_provenance == "relevé direct" and br[9002].level_date == "2026-11-01 08:00:00" and AzerothCommuneDB.recipes[3307].level == nil and lotBr.provenance == "relevé direct",
-  "tables relevées et réserve intactes")
-AzerothCommuneDB.trainers = avant
-assert(avant[1].services[2].skill_rank == 100 and avant[2].services[1].cost == 900, "relevé des maîtres intact")
-AzerothCommuneDB.trainers = nil
--- #84 : un maître ou un marchand vu (fenêtre simulée) qui contredit la réserve : l'écart est noté (AC.Ecarts), sans doublon,
--- et la donnée du joueur l'emporte comme avant. Réserve : deux recettes de maître, deux patrons vendus (2406 par 5, 2407 par 6).
-do (function() -- une fonction : le fichier a atteint 200 locales
-  local reserve0, guid0 = ns.recettesReserve, UnitGUID
-  ns.recettesReserve = {
-    [2666] = { 2857, 1, 1, "Forge", "Ceinture runique en cuivre", { 2840, 10 }, 45, 85, 125, "maître", "source externe", 0, 0, nil, nil, nil, "règle" },
-    [2667] = { 2858, 1, 1, "Forge", "Gantelets en cuivre", { 2840, 6 }, 30, 40, 50, "maître", "source externe", 0, 0, nil, nil, nil, "règle" },
-    [2158] = { 2307, 1, 1, "Travail du cuir", "Bottes élégantes en cuir", { 2318, 7 }, 90, 95, 125, "patron vendu", "source externe", 500, 0,
-      nil, 2406, { 5, 450 }, "patron" },
-    [2159] = { 2308, 1, 1, "Travail du cuir", "Cape fine en cuir", { 2318, 5 }, 85, 90, 120, "patron vendu", "source externe", 400, 0,
-      nil, 2407, { 6, 0 }, "patron" },
-  }
-  AzerothCommuneDB.ecarts, AzerothCommuneDB.trainers, AzerothCommuneDB.vendors = {}, {}, {}
-  UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-5-0" end end -- le PNJ 5
-  strsplit = function(sep, x) local t = {} for v in (x .. sep):gmatch("(.-)" .. sep) do t[#t + 1] = v end return unpack(t) end
-  C_Map, GetZoneText, GetSubZoneText = { GetBestMapForUnit = noop }, noop, noop
-  local services = { { "Ceinture runique en cuivre", 50, 2857 }, { "Gantelets en cuivre", 30, 2858 }, { "Minage d'apprenti", 0 } }
-  GetNumTrainerServices = function() return #services end
-  GetTrainerServiceInfo = function(i) return services[i][1], "", "available" end
-  GetTrainerServiceSkillReq = function(i) return services[i][3] and "Forge" or nil, services[i][2] end
-  GetTrainerServiceCost, GetTrainerServiceLevelReq = function() return 100 end, function() return 1 end
-  GetTrainerServiceItemLink = function(i) return services[i][3] and ("|Hitem:" .. services[i][3] .. "|h") end
-  commerce.fn(commerce, "TRAINER_SHOW")
-  assert(AzerothCommuneDB.errors.trainer == nil, tostring(AzerothCommuneDB.errors.trainer))
-  local e = AzerothCommune.Ecarts()
-  assert(#e == 1 and e[1].genre == "compétence" and e[1].recette == 2666 and e[1].nom == "Ceinture runique en cuivre" and e[1].attendu == 45
-    and e[1].vu == 50 and e[1].pnj == 5 and e[1].date, "maître qui contredit la réserve : écart noté (recette, attendu, vu, PNJ, date)")
-  assert(lireBase(ns, "base des recettes")[2666].level == 50, "la donnée du joueur l'emporte")
-  e[1].vu = 0
-  assert(AzerothCommune.Ecarts()[1].vu == 50, "en copies")
-  AzerothCommuneDB.ecarts["compétence:2666:5"].date = "avant"
-  commerce.fn(commerce, "TRAINER_UPDATE")
-  e = AzerothCommune.Ecarts()
-  assert(#e == 1 and e[1].date ~= "avant", "revu : pas de doublon, la date du dernier relevé")
-  services[1][2] = 45
-  commerce.fn(commerce, "TRAINER_SHOW")
-  assert(#AzerothCommune.Ecarts() == 0, "revu d'accord avec la réserve : l'écart s'efface")
-  -- Marchand 5 : la réserve dit qu'il vend 2406, il vend 2407 (que la réserve donne au seul 6).
-  services[1][2] = 50
-  commerce.fn(commerce, "TRAINER_SHOW") -- un écart de compétence chez le même PNJ, que le relevé du marchand ne touche pas
-  local vend = { 2407, 117 }
-  GetMerchantNumItems = function() return #vend end
-  GetMerchantItemID = function(i) return vend[i] end
-  C_MerchantFrame = { GetItemInfo = function() return { name = "x", price = 1, stackCount = 1, numAvailable = -1 } end }
-  commerce.fn(commerce, "MERCHANT_SHOW")
-  assert(AzerothCommuneDB.errors.merchant == nil, tostring(AzerothCommuneDB.errors.merchant))
-  local par = {}
-  for _, x in ipairs(AzerothCommune.Ecarts()) do par[x.genre] = x end
-  assert(par["patron absent"] and par["patron absent"].recette == 2158 and par["patron absent"].patron == 2406 and par["patron absent"].pnj == 5,
-    "patron absent chez un marchand annoncé")
-  assert(par["marchand inconnu"] and par["marchand inconnu"].recette == 2159 and par["marchand inconnu"].patron == 2407, "patron vendu par un marchand inconnu de la base")
-  assert(#AzerothCommune.Ecarts() == 3, "un écart par recette et par PNJ")
-  vend = { 2406 }
-  commerce.fn(commerce, "MERCHANT_UPDATE")
-  e = AzerothCommune.Ecarts()
-  assert(#e == 1 and e[1].genre == "compétence", "la liste du marchand dit tout : ses écarts refaits ; celui du maître reste")
-  -- Réserve régénérée : l'attendu suit la réserve en cours ; réglé par elle (50, le relevé), l'écart s'efface.
-  local function regen(niveau)
-    local t = {}
-    for k, c in pairs(ns.recettesReserve) do t[k] = { unpack(c, 1, 17) } end
-    t[2666][7] = niveau
-    ns.recettesReserve = t
-  end
-  regen(48)
-  e = AzerothCommune.Ecarts()
-  assert(#e == 1 and e[1].attendu == 48, "l'attendu suit la réserve en cours")
-  regen(50)
-  assert(#AzerothCommune.Ecarts() == 0 and not next(AzerothCommuneDB.ecarts), "réglé par la réserve en cours : effacé")
-  ns.recettesReserve, UnitGUID, AzerothCommuneDB.ecarts, AzerothCommuneDB.vendors = reserve0, guid0, {}, {}
-  print("Azeroth Commune : écarts entre relevés et réserve OK")
-end)() end
--- Sans fichier de réserve (repo cloné tel quel) : les seules recettes vues, sans erreur.
-ns.recettesReserve = nil
-br, lotBr = lireBase(ns, "base des recettes")
-assert(br[3307] and br[3307].level == nil and br[9002] == nil and lotBr.provenance == "relevé direct", "sans réserve : les recettes vues")
--- La réserve seule (aucune recette vue) : son lot, extrait du client, au build du client (64000 ici) ; périmé sous un
--- autre build, ou sans lot (une réserve d'avant #54) ; ni l'une ni l'autre : pas encore relevé.
-local vuesAvant = AzerothCommuneDB.recipes
-AzerothCommuneDB.recipes = {}
-ns.recettesReserve = { [9002] = { 4255, 1, 1, "Travail du cuir", "Armure verte en cuir", { 4234, 9 }, 175, 180, 200 } }
-br, lotBr = lireBase(ns, "base des recettes")
-assert(br[9002] and lotBr.provenance == "extrait du client" and lotBr.build == 64000 and lotBr.version == "1.16.1.64000"
-  and lotBr.date == "2026-11-21" and not lotBr.perime, "la réserve seule, au build du client")
-assert(ns.recettesReserveLot.perime == nil, "le lot de la réserve n'est pas touché")
-ns.recettesReserveLot = { provenance = "extrait du client", build = 63000 }
-assert(select(2, lireBase(ns, "base des recettes")).perime, "réserve extraite sous un autre build : peut-être périmée")
-ns.recettesReserveLot = nil
-lotBr = select(2, lireBase(ns, "base des recettes"))
-assert(lotBr.provenance == "extrait du client" and lotBr.perime, "réserve sans lot : peut-être périmée")
-ns.recettesReserve = nil
-assert(select(2, lireBase(ns, "base des recettes")) == "pas encore relevé", "ni recette vue ni réserve")
-AzerothCommuneDB.recipes = vuesAvant
--- Objets (#52) : les objets relevés (1 nommé, 2 vu sans nom, 5 inconnu du serveur : scan plus haut), puis le catalogue des
--- objets extrait du client (CatalogueObjets.lua, généré, privé au socle : ns.catalogueObjets) pour les autres, chaque
--- ligne marquée « extrait du client ». La fusion est gardée 5 s.
-do
-local horloge, vus = 100, AzerothCommuneItems.items
-GetTime = function() return horloge end
-AzerothCommuneDB.lots.objets = { provenance = "relevé direct", build = 64000 }
-local ob, lotOb = lireBase(ns, "objets")
-assert(ob == vus and lotOb == AzerothCommuneDB.lots.objets, "sans catalogue (repo cloné tel quel) : les objets relevés, comme avant")
-local function ligne(nom, q) return { name = nom, quality = q, provenance = "extrait du client" } end
-ns.catalogueObjets = { [1] = ligne("Casque (client)", 1), [2] = ligne("Gants", 2), [5] = ligne("Objet fantôme", 1),
-  [7] = ligne("Épée", 3) }
-ns.catalogueObjetsLot = { provenance = "extrait du client", build = 64000, version = "1.16.1.64000", date = "2026-11-21" }
-ob, lotOb = lireBase(ns, "objets")
-assert(ob[1] == vus[1] and ob[1].name == "Casque", "un objet relevé l'emporte")
-assert(ob[2].name == "Gants" and ob[2].provenance == "extrait du client", "vu, nom pas encore demandé au serveur : le catalogue")
-assert(ob[5] == vus[5], "inconnu du serveur : le relevé l'emporte")
-assert(ob[7].name == "Épée" and ob[7].quality == 3 and ob[7].provenance == "extrait du client", "jamais vu : le catalogue")
-assert(lotOb == AzerothCommuneDB.lots.objets and vus[7] == nil, "lot du relevé ; les objets relevés ne sont pas touchés")
-vus[8] = { name = "Neuf" }
-assert(lireBase(ns, "objets")[8] == nil, "fusion gardée moins de 5 s")
-horloge = 105
-assert(lireBase(ns, "objets")[8] == vus[8], "puis refaite")
--- Le catalogue seul (rien de relevé, ou relevé sans nom) : son lot, extrait du client, peut-être périmé sous un autre build.
-AzerothCommuneItems.items = { [2] = { class = 4 } }
-ob, lotOb = lireBase(ns, "objets")
-assert(ob[2].name == "Gants" and ob[7] and lotOb.provenance == "extrait du client" and lotOb.build == 64000
-  and not lotOb.perime, "le catalogue seul, sous le build du client")
-ns.catalogueObjetsLot.build = 63000
-assert(select(2, lireBase(ns, "objets")).perime, "extrait sous un autre build : peut-être périmé")
-ns.catalogueObjets, AzerothCommuneItems.items = {}, {}
-assert(select(2, lireBase(ns, "objets")) == "pas encore relevé", "ni objet relevé ni catalogue : pas encore relevé")
-ns.catalogueObjets, ns.catalogueObjetsLot, AzerothCommuneItems.items = nil, nil, vus
-GetTime = function() return 100 end
-end
--- Connexion : recettes connues relevées sans fenêtre (IsPlayerSpell, recettes déjà vues), pour un perso jamais passé par
--- sa fenêtre de métier, et sauvegardées dans son perso. Puis la fenêtre s'ouvre : elle prime, sans rien perdre.
-local neuf, char0, run0 = { errors = {}, lots = {} }, ns.char, ns.run
-ns.char, ns.run = function() return neuf end, function(_, fn) fn(neuf) end
-AzerothCommuneDB.recipes[3310] = { profession = "Minage", name = "Fondre le thorium" } -- vue chez un autre perso
--- La réserve du socle (#48) est interrogée aussi, même pour un objet qu'une recette vue fabrique déjà (9004 : la
--- barre de fer, comme 3307) : le même relevé que quand Handshake la remettait.
-ns.recettesReserve = { [9001] = { 2840, 1, 1, "Minage", "Fondre le cuivre", { 2770, 1 }, 1 },
-  [9004] = { 3575, 1, 1, "Minage", "Fondre le fer (autre)", { 2772, 1 }, 125 } }
-GetProfessions = function() return 1 end
-GetProfessionInfo = function() return "Minage", "icône", 150, 225 end
-IsPlayerSpell = function(id) return id == 3307 or id == 3310 or id == 9001 or id == 9004 end
-commerce.fn(commerce, "PLAYER_LOGIN")
-ns.recettesReserve = nil
-local mn = neuf.recipes and neuf.recipes.Minage
-assert(mn and mn.rank == 150 and mn.known[3307] == true and mn.known[3310] and not mn.known[3308], "relevé sans fenêtre sauvegardé")
-assert(mn.known[9001] and mn.known[9004], "relevé sans fenêtre : la réserve du socle interrogée")
-commerce.fn(commerce, "TRADE_SKILL_LIST_UPDATE")
-mn = neuf.recipes.Minage
-assert(mn.known[3307] == "optimal" and mn.rank == 140 and mn.scanned and not mn.known[3308], "la fenêtre prime")
-assert(mn.known[3310], "connue mais absente de la liste de la fenêtre : gardée")
-ns.char, ns.run = char0, run0
--- Lecture de l'HV : le scan appelle lui-même le signal « type relevé à nouveau » (#41 : plus de crochet).
-pousses = 0 -- global : check.lua est à 200 locales
-C_AuctionHouse = { ReplicateItems = noop, MakeItemKey = function(id) return { itemID = id } end,
-  SendSearchQuery = function() pousses = pousses + 1 end, GetNumReplicateItems = function() return 1 end,
-  GetReplicateItemInfo = function() return nil, nil, 5, nil, nil, nil, nil, nil, nil, 500, nil, nil, nil, nil, nil, nil, 2772 end }
--- La maison de l'HV vient de la lib (ns.maisonHV, GameData#24) : « n° de serveur-faction », le numéro tiré du GUID
--- (LibCommune#35 : le jeu ne donne plus le royaume).
-local MAISON = "6942-Alliance"
-UnitGUID = function(u) if u == "player" then return "Player-6942-014B6DDC" end end
-UnitFactionGroup, time, AzerothCommuneMarket = function() return "Alliance" end, os.time, {}
-local scanned, realPrint = 0, print
-ns.rappels["cours de l'HV"] = { function() scanned = scanned + 1 end } -- un rappel de QuandChange (Questions.lua)
--- La demande se voit dans le chat, et l'absence de réponse aussi (le serveur n'a rien renvoyé le 26/11/2026).
-do
-local dits, after0, rep0, demandes = {}, C_Timer.After, C_AuctionHouse.ReplicateItems, 0
-GetTime = function() return 100 end -- jeu lancé il y a 100 s (Wine) : la première demande part quand même (27/11/2026)
-print, C_Timer.After = function(m) dits[#dits + 1] = m end, function(_, fn) fn() end -- délais écoulés sans réponse
-C_AuctionHouse.ReplicateItems = function() demandes = demandes + 1 end
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-C_Timer.After, C_AuctionHouse.ReplicateItems = after0, rep0
-assert(demandes == 1 and pousses == 18, "sans réponse : jamais de 2e demande, la réponse poussée toutes les 10 s pendant 3 min")
-assert(dits[1]:find("demandée") and dits[2] and dits[2]:find("pas de réponse"),
-  "scan demandé, puis sans réponse : dit dans le chat")
-end
-GetTime = function() return 20000 end -- la demande suivante passe le délai de 15 min
-print = noop
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
-print = realPrint
-assert(AzerothCommuneMarket[MAISON].items[2772].min == 100 and scanned == 1, "HV lu, puis l'abonné prévenu une fois, sans crochet")
--- Sans fournisseur, le scan de l'HV marche comme avant : GameData relève tout (prix, quantité, paliers, historique).
-local hvR = AzerothCommuneMarket[MAISON]
-assert(hvR.items[2772].qty == 5 and hvR.items[2772].auctions == 1 and hvR.items[2772].tiers[1].price == 100, "tout relevé")
-assert(#hvR.hist[2772] == 1 and hvR.hist[2772][1][2] == 100 and hvR.hist[2772][1][3] == 5, "historique relevé")
-local hvLib, lotLib = lireBase(ns, "cours de l'HV")
-assert(hvLib.objet(2772).min == 100 and hvLib.objet(2772).sources.min == "GameData" and lotLib.provenance == "relevé direct", "lu par la lib")
--- Après un /reload (GetTime sans mémoire), un scan enregistré il y a moins de 15 min suffit : pas de 2e demande, que le
--- serveur laisserait sans réponse en bloquant les recherches de l'HV (28/11/2026).
-do
-local rep0, after0, demandes = C_AuctionHouse.ReplicateItems, C_Timer.After, 0
-C_AuctionHouse.ReplicateItems, C_Timer.After = function() demandes = demandes + 1 end, function(_, fn) fn() end
-GetTime, print = function() return 50000 end, noop
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-assert(demandes == 0, "scan enregistré il y a moins de 15 min : pas de nouvelle demande")
-hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60 -- scan et demande d'il y a 16 min
-GetTime = function() return 60000 end
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-assert(demandes >= 1, "scan enregistré il y a plus de 15 min : demandé")
--- La demande est restée sans réponse, puis /reload (GetTime repart) : pas de nouvelle demande avant 15 min (29/11/2026).
-local avant = demandes
-GetTime = function() return 5 end
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-assert(demandes == avant, "demande sans réponse avant le reload : pas de 2e demande")
-AzerothCommuneDB.scanDemande = os.time() - 16 * 60
-C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
-end
--- #122 : ns.scanHVEnAttente() dit si un scan est dû ou attend sa réponse ; la réponse est attendue jusqu'à
--- 3 min (une recherche la pousse toutes les 10 s, jamais de 2e demande), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
-do
-local rep0, after0, dits, minuteurs, demandes, scanned0 = C_AuctionHouse.ReplicateItems, C_Timer.After, {}, {}, 0, scanned
-local horloge = 70000
-GetTime = function() return horloge end
-print = function(m) dits[#dits + 1] = m end
-C_Timer.After = function(d, fn) minuteurs[#minuteurs + 1] = { d, fn } end
-C_AuctionHouse.ReplicateItems = function() demandes = demandes + 1 end
-local function ecouler(d) -- lance les minuteurs posés pour ce délai
-  for i = #minuteurs, 1, -1 do local m = minuteurs[i]; if m[1] == d then table.remove(minuteurs, i); m[2]() end end
-end
-hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60
-assert(ns.scanHVEnAttente() == false, "HV fermé : pas de scan en attente")
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-assert(demandes == 0 and ns.scanHVEnAttente() == true, "HV ouvert, scan dû (demande dans la seconde) : vrai")
-ecouler(1)
-assert(demandes == 1 and ns.scanHVEnAttente() == true, "demande partie, réponse attendue : vrai")
-horloge = 70005
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-assert(ns.scanHVEnAttente() == false, "HV fermé pendant l'attente : faux")
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-ecouler(1)
-assert(demandes == 1 and ns.scanHVEnAttente() == true, "HV rouvert pendant l'attente : vrai, pas de 2e demande")
-local p0 = pousses
-horloge = 70020
-for s = 5, 175, 10 do ecouler(s) end
-assert(demandes == 1 and pousses == p0 + 18, "réponse poussée par des recherches, pas de 2e demande")
-horloge = 70179
-assert(ns.scanHVEnAttente() == true, "2 min 59 sans réponse : toujours en attente")
-horloge = 70180
-ecouler(180)
-assert(dits[#dits]:find("pas de réponse du serveur pour l'hôtel des ventes ; rouvre l'HV dans 15 min", 1, true), "3 min sans réponse : dit")
-assert(ns.scanHVEnAttente() == false, "au-delà de 3 min : faux")
-for _, m in ipairs(dits) do assert(not m:find("/reload", 1, true), "aucun message ne conseille /reload : " .. m) end
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
--- La réponse arrive : faux dès la lecture, ni relance ni message d'absence de réponse.
-horloge = 72000
-hvR.time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 16 * 60
-minuteurs, dits = {}, {}
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-ecouler(1)
-assert(demandes == 2 and ns.scanHVEnAttente() == true, "nouvelle demande en attente")
-horloge = 72010
-commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
-assert(ns.scanHVEnAttente() == false, "HV lu : plus en attente")
-horloge = 72180
-local p1 = pousses
-for s = 5, 175, 10 do ecouler(s) end ecouler(180)
-assert(pousses == p1 and demandes == 2 and not dits[#dits]:find("pas de réponse", 1, true), "lu : ni recherche qui pousse ni message d'absence")
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
--- Requête de l'HV déjà en route (limitation du jeu) : pas de poussée, elle serait jetée ; la requête en route pousse aussi.
--- Puis /reload pendant l'attente : la demande d'avant (moins de 3 min, pas lue) est encore poussée, sans 2e demande (01/12/2026).
-horloge = 80000
-AzerothCommuneMarket[MAISON].time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 30 -- lu au tour d avant
-minuteurs = {}
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-ecouler(1)
-assert(demandes == 2 and ns.scanHVEnAttente() == true, "demande d'avant le reload : en attente, pas redemandée")
-local p2 = pousses
-C_AuctionHouse.IsThrottledMessageSystemReady = function() return false end
-for s = 5, 145, 10 do ecouler(s) end
-assert(pousses == p2, "requête déjà en route : pas de poussée")
-C_AuctionHouse.IsThrottledMessageSystemReady = nil
-minuteurs = {}
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-ecouler(1) ecouler(2) -- la demande, puis le dépôt
-assert(#minuteurs == 0, "déjà en attente : rien de reposé")
-commerce.fn(commerce, "AUCTION_HOUSE_CLOSED")
-AzerothCommuneDB.scanDemande, scanned = os.time() - 16 * 60, scanned0
-C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
-end
-
--- Fournisseurs (GameData#6, option B). Un nouveau scan, 15 min plus tard, avec Auctionator et AuctionDB frais : GameData
--- garde ce que son scan vient de voir (prix, quantité, annonces, paliers : comme avant, ils font foi en relevé direct),
--- mais pas de copie de l'historique, qu'AuctionDB tient.
-local horloge = 100000 -- après les demandes ci-dessus
-GetTime = function() return horloge end
-local function scanHV()
-  horloge = horloge + 1000
-  print = noop
-  commerce.fn(commerce, "AUCTION_HOUSE_SHOW")
-  commerce.fn(commerce, "REPLICATE_ITEM_LIST_UPDATE")
-  print = realPrint
-end
-Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return ({ [2772] = 95, [9999] = 70 })[id] end,
-  GetAuctionAgeByItemID = function(_, id) if id == 2772 or id == 9999 then return 0 end end } } } -- 9999 vu aujourd'hui
-local T = os.time() - 600
-AuctionDBForeverSaved = { houses = { ["na-forever-rp Alliance"] = { scans = { { T } }, items = { [2772] = ("%d,90,95,300"):format(T) } } } }
-local signale = 0 -- un add-on prévenu de chaque scan de l'HV par le signal « type relevé à nouveau »
-table.insert(ns.rappels["cours de l'HV"], function() signale = signale + 1 end)
-scanHV()
-assert(signale == 1, "scan de l'HV : signal « type relevé à nouveau » aux abonnés")
-hvR = AzerothCommuneMarket[MAISON]
-assert(scanned == 2 and hvR.items[2772].min == 100 and hvR.items[2772].qty == 5 and hvR.items[2772].tiers[1].price == 100, "prix, quantité, paliers gardés comme avant")
-assert(hvR.hist == nil, "AuctionDB frais : pas de copie de l'historique")
-hvLib, lotLib = lireBase(ns, "cours de l'HV")
-local l = hvLib.objet(2772)
-assert(l.min == 100 and l.sources.min == "GameData" and l.qty == 5 and l.hist[1][1] == T and l.sources.hist == "AuctionDB", "lu : scan de GameData, historique d'AuctionDB")
-assert(lotLib.provenance == "relevé direct" and lotLib.champs.hist == "AuctionDB", "relevé direct")
-local retire = hvLib.objet(9999)
-assert(retire.min == nil and retire.qty == 0, "absent du scan de GameData : plus en vente, même vu aujourd'hui par Auctionator")
-assert(export("hv").donnees().items == "2772,100,5,1,100:5", "export comme avant")
--- AuctionDB plus frais (son dernier scan il y a 7 h) : GameData garde son historique, comme avant ; à la lecture,
--- celui d'AuctionDB (plusieurs jours) passe quand même avant le point unique de GameData (relecture de Negoce#1).
-AuctionDBForeverSaved.houses["na-forever-rp Alliance"].scans = { { os.time() - 7 * 3600 } }
-scanHV()
-hvR = AzerothCommuneMarket[MAISON]
-assert(scanned == 3 and #hvR.hist[2772] == 1 and hvR.hist[2772][1][2] == 100, "historique gardé par GameData")
-assert(lireBase(ns, "cours de l'HV").objet(2772).sources.hist == "AuctionDB", "lu : l'historique d'AuctionDB d'abord")
-Auctionator, AuctionDBForeverSaved = nil, nil
-print("Azeroth Commune : fournisseurs des cours de l'HV OK")
+lancerModule("Objets", "catalogue", { ns = ns })
+lancerModule("Recettes", "connexion", { ns = ns, cadre = cadreRec })
+local realPrint = print
+lancerModule("HV", "scan", { ns = ns, lib = AzerothCommune, export = export })
 -- Royaume et faction relevés par la lib, qui les sonde (GameData#24) : plus d'appel direct dans le code chargé.
-for _, f in ipairs({ "Base.lua", "Commerce.lua", "Souscriptions.lua" }) do
+for _, f in ipairs({ "Personnage.lua", "Recettes.lua", "Marchands.lua", "HV.lua", "Objets.lua", "Quetes.lua", "Souscriptions.lua" }) do
   local code = io.open("AzerothCommune/" .. f):read("*a")
   for _, appel in ipairs({ "GetRealmName", "GetNormalizedRealmName", "UnitFactionGroup" }) do
     local n = select(2, code:gsub(appel .. "%(", ""))
@@ -1681,7 +723,7 @@ for _, e in ipairs(AzerothCommune.Exports()) do
   assert(e.addon == "Azeroth Commune" and e.libelle and e.description and type(e.donnees) == "function", e.cle)
   cles[#cles + 1] = e.cle
 end
-assert(table.concat(cles, ",") == "perso,persos,recettes,marchands,maitres,hv,erreurs", table.concat(cles, ","))
+assert(table.concat(cles, ",") == "perso,persos,recettes,maitres,marchands,hv,erreurs", table.concat(cles, ","))
 assert(ns.costCommand == nil and ns.openCraftWindow == nil, "plus d'emplacement pour Handshake")
 -- La TOC : une seule, « Azeroth Commune », catégorie Données, des SavedVariables neuves.
 local toc = io.open("AzerothCommune/AzerothCommune.toc"):read("*a")
@@ -1710,12 +752,12 @@ local function session(nom, souscriptions)
   AzerothCommune = nil -- nouvelle session : le socle repart de zéro, seules les SavedVariables restent
   frames = {} -- [fichier] = son dernier cadre, et dans l'ordre de création
   local gns = {}
-  for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Fournisseurs", "Base", "Commerce", "QuetesQuestieDB", "Souscriptions", "Questions" }) do
+  for _, f in ipairs({ "AzerothCommune", "Interface", "Capture", "Regroupement", "Personnage", "Recettes", "Marchands", "HV", "Objets", "Quetes", "QuetesQuestieDB", "Souscriptions" }) do
     local n = #frames
     charger(f, gns)
     if #frames > n then frames[f] = frames[#frames] end
   end
-  frames.Base.fn(frames.Base, "ADDON_LOADED", "AzerothCommune")
+  frames.Souscriptions.fn(frames.Souscriptions, "ADDON_LOADED", "AzerothCommune")
   local lib = AzerothCommune
   for _, t in ipairs(souscriptions or {}) do gns.souscrire(t) end -- une question posée par l'add-on, chargé après le socle
   print = function(...) sortie[#sortie + 1] = table.concat({ ... }, " ") end
@@ -1736,47 +778,7 @@ ac("souscriptions")
 assert(table.concat(sortie, "\n"):find("inventaires : souscrit le " .. os.date("%Y-%m-%d") .. ", relevé (données gardées)", 1, true),
   table.concat(sortie, "\n"))
 
--- Sacs et banque relevés par lib.Conteneurs (LibCommune#20) : exactement ce que rendait la copie de GameData d'avant,
--- gardée ici comme référence.
-local function avant(keep)
-  local out, seen = {}, {}
-  for name, bag in pairs(Enum.BagIndex) do
-    if keep(name) and not seen[bag] then
-      seen[bag] = true
-      local size = C_Container.GetContainerNumSlots(bag)
-      if size and size > 0 then
-        local items = {}
-        for slot = 1, size do
-          local it = C_Container.GetContainerItemInfo(bag, slot)
-          if it then items[#items + 1] = { id = it.itemID, count = it.stackCount, link = it.hyperlink } end
-        end
-        out[name] = { size = size, items = items }
-      end
-    end
-  end
-  return out
-end
-local function isBag(n) return n == "Backpack" or n == "Keyring" or n == "ReagentBag" or n:find("^Bag_") ~= nil end
-local function isBank(n) return n:find("[Bb]ank") ~= nil end
-local function pareil(a, b)
-  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-  for k, v in pairs(a) do if not pareil(v, b[k]) then return false end end
-  for k in pairs(b) do if a[k] == nil then return false end end
-  return true
-end
-local bags = AzerothCommuneDB.chars[A].bags
-assert(bags.Backpack and bags.Bag_1 and bags.Keyring and bags.ReagentBag, "sacs manquants")
-assert(not bags.Bag_2, "un sac de 0 place ne doit pas apparaître")
-assert(not bags.Bank and not bags.Reagentbank, "la banque n'est pas un sac")
-assert(bags.Backpack.items[1].id == 100 and bags.Backpack.items[1].count == 3 and bags.Backpack.items[1].link == "l")
-assert(pareil(bags, avant(isBag)), "sacs : le même relevé qu'avant")
-frames.Base.fn(frames.Base, "BANKFRAME_OPENED")
-local bank, n = AzerothCommuneDB.chars[A].bank, 0
-for _ in pairs(bank) do n = n + 1 end
-assert(n == 3, "banque : Bank, Reagentbank et un seul des deux noms de l'onglet 1, trouvé " .. n)
-assert(pareil(bank, avant(isBank)), "banque : le même relevé qu'avant")
-frames.Base.fn(frames.Base, "BANKFRAME_CLOSED")
-print("Azeroth Commune : sacs et banque par lib.Conteneurs, comme avant OK")
+lancerModule("Personnage", "sacsEtBanque", { cadres = function() return frames end, A = A })
 assert(not objetsScannes(), "objets sans souscription : pas de scan des objets")
 for nom in pairs(gns.rangement) do assert(type(gns.lire[nom]) == "function", "accesseur de la base : " .. nom) end
 
@@ -1876,228 +878,13 @@ gns.noterLot("marchands", true)
 assert(AzerothCommuneDB.lots.marchands.build == 64100 and not AzerothCommuneDB.lots.marchands.perime, "relevé entier : plus périmé")
 print("Azeroth Commune : provenance, build et date des lots OK")
 
--- Recettes connues sous un nouveau build (64100) : la fenêtre d'un métier ne relève que ce métier. Une fenêtre qui ne
--- relève rien (liste pas à jour, métier d'un autre) ne touche pas au lot ; le lot n'est plus périmé que quand chaque
--- métier a été relevé sous ce build. Le relevé sans fenêtre note son lot à la fin.
-AzerothCommuneDB.souscriptions["recettes connues"] = os.time()
-local ca = AzerothCommuneDB.chars[A]
-ca.recipes = { Minage = { rank = 100, max = 150, known = {} }, Couture = { rank = 50, max = 75, known = {} } }
-ca.lots.recipes = { provenance = "relevé direct", build = 64000, date = "2026-11-01 12:00:00", perime = true }
-local lr = ca.lots.recipes
-local commerceS = frames.Commerce
-local function fenetre() commerceS.fn(commerceS, "TRADE_SKILL_LIST_UPDATE") end
-local function inchange(quoi)
-  assert(ca.lots.recipes == lr and lr.perime and lr.build == 64000 and lr.date == "2026-11-01 12:00:00", quoi)
-  assert(ca.errors.recipes == nil, tostring(ca.errors.recipes))
-end
-C_TradeSkillUI.GetProfessionInfoByRecipeID = function() return { professionName = "Forge" } end
-fenetre()
-inchange("liste pas à jour : rien de relevé, lot inchangé")
-C_TradeSkillUI.GetProfessionInfoByRecipeID, C_TradeSkillUI.IsTradeSkillLinked = nil, function() return true end
-fenetre()
-inchange("métier d'un autre : rien de relevé, lot inchangé")
-C_TradeSkillUI.IsTradeSkillLinked = nil
-fenetre()
-assert(ca.recipes.Minage.known[3307] and ca.recipes.Minage.build == 64100, "Minage relevé sous le nouveau build")
-inchange("un métier relevé, Couture encore d'avant : relevé partiel, lot toujours peut-être périmé")
-local base0 = C_TradeSkillUI.GetBaseProfessionInfo
-C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Couture", skillLevel = 60, maxSkillLevel = 75 } end
-fenetre()
-C_TradeSkillUI.GetBaseProfessionInfo = base0
-assert(ca.lots.recipes.build == 64100 and not ca.lots.recipes.perime, "chaque métier relevé sous ce build : lot entier, plus périmé")
-local fini
-gns.releverRecettesSansFenetre = function(_, _, f) fini = f return true end
-ca.lots.recipes = nil
-commerceS.fn(commerceS, "PLAYER_LOGIN")
-assert(fini and ca.lots.recipes == nil, "relevé sans fenêtre en cours : lot pas encore noté")
-fini()
-assert(ca.lots.recipes and ca.lots.recipes.build == 64100, "relevé sans fenêtre fini : lot noté")
-print("Azeroth Commune : lot des recettes connues, par métier OK")
+lancerModule("Recettes", "lots", { session = session, gns = gns, A = A, ac = ac, cadres = function() return frames end, sortie = function() return sortie end })
 
--- Base des recettes (#48) : sans souscription, la fenêtre de métier n'en relève rien ; souscrite seule (sans « recettes
--- connues »), elle relève les recettes vues, pas les recettes connues du perso. /ac la connaît.
-AzerothCommuneDB = { souscriptions = { inventaires = os.time() } }
-AzerothCommuneItems, AzerothCommuneMarket = nil, nil
-gns, glib = session("Alice")
-frames.Commerce.fn(frames.Commerce, "TRADE_SKILL_LIST_UPDATE")
-assert(not next(AzerothCommuneDB.recipes or {}), "aucune souscription : aucune recette relevée")
-assert(select(2, lireBase(gns, "base des recettes")) == "pas encore relevé", "rien de relevé pour la base des recettes")
-gns, glib = session("Alice", { "base des recettes" })
-frames.Commerce.fn(frames.Commerce, "TRADE_SKILL_LIST_UPDATE")
-assert(AzerothCommuneDB.recipes[3307] and AzerothCommuneDB.chars[A].recipes == nil, "base des recettes seule : les recettes vues, pas les connues")
-assert(lireBase(gns, "base des recettes")[3307].output == 3575, "lue par l'accesseur de la base")
-ac("souscriptions")
-assert(table.concat(sortie, "\n"):find("base des recettes : souscrit le", 1, true), table.concat(sortie, "\n"))
-print("Azeroth Commune : souscription à la base des recettes OK")
+lancerModule("Personnage", "fiches", { session = session, NOM_DE_FAMILLE = NOM_DE_FAMILLE, A = A, B = B })
 
--- Fiches par GUID (LibCommune#19), avec le nom « Prénom Nom » ; un autre perso du joueur se lit par sa fiche.
--- (SavedVariables neuves : plus de reprise des fiches d'avant le GUID.)
-NOM_DE_FAMILLE.Alice = "Dupont"
-AzerothCommuneDB = { souscriptions = { inventaires = os.time() } }
-AzerothCommuneItems, AzerothCommuneMarket = nil, nil
-gns, glib = session("Alice")
-local fa = AzerothCommuneDB.chars[A]
-assert(fa and fa.nom == "Alice Dupont" and fa.adresse == nil and fa.bags, "fiche sous le GUID, avec le nom")
-local pa = glib.Personnage(A)
-assert(pa.guid == A and pa.adresse == nil and pa.nom == "Alice Dupont", "AzerothCommune.Personnage : le perso connecté")
-assert(gns.personnage(A).nom == "Alice Dupont" and gns.personnage("Player-6942-0000DEAD") == nil, "accesseur privé personnage")
-gns, glib = session("Bob")
-assert(glib.Personnage(A).nom == "Alice Dupont" and glib.Personnage(A).adresse == nil, "un autre perso du joueur : sa fiche dans la base")
-for k in pairs(lireBase(gns, "inventaires", "tous").persos) do assert(k:find("^Player%-"), "lu : seulement des GUID, pas " .. k) end
-local exportPerso
-for _, e in ipairs(glib.Exports()) do if e.cle == "perso" then exportPerso = e end end
-assert(next(exportPerso.donnees()) == B, "export perso : sous le GUID")
-NOM_DE_FAMILLE.Alice = nil
-print("Azeroth Commune : fiches par GUID OK")
+lancerModule("Marchands", "base", { session = session, charger = charger })
 
--- La base des marchands générée (#82) : une source par objet selon sa catégorie (patrons des recettes : Fabrikao ; le reste,
--- composants compris : QuestieDB), sans les objets vendus seulement en stock limité (cMaNGOS), prix du client ; et le prix
--- d'achat qui en sort.
-do (function() -- une fonction : le fichier a atteint 200 locales
-  AzerothCommuneDB, AzerothCommuneItems, AzerothCommuneMarket = { souscriptions = { marchands = os.time() } }, nil, nil
-  gns, glib = session("Alice") -- personnage de l'Alliance
-  charger("VendorData", gns)
-  local mv = lireBase(gns, "marchands")
-  local function vend(pnj, id)
-    for _, it in ipairs((mv[pnj] or {}).items or {}) do if it.id == id then return true end end
-    return false
-  end
-  -- Recette : Sagerelle fumée (21099), un patron : 2664 la vend d'après Fabrikao ; 242498, d'après QuestieDB seulement, qui
-  -- ne fait pas foi pour un patron (il vend d'autres objets : il est bien dans la base).
-  assert(vend(2664, 21099) and mv[242498] and not vend(242498, 21099), "patron : les marchands de Fabrikao seuls")
-  -- Bûches épaisses (272941), composant ajouté par Forever : d'après QuestieDB (242498 l'y vend, Fabrikao ne le dit pas).
-  assert(vend(242498, 272941), "composant : les marchands de QuestieDB")
-  -- Flèche grossière (2512), munitions : d'après QuestieDB (1198 l'y vend ; Fabrikao ne la connaît pas).
-  assert(vend(1198, 2512), "objet hors artisanat : les marchands de QuestieDB")
-  local d = gns.VENDOR_DB[272941]
-  local c, src = glib.PrixAchat(272941, 3)
-  assert(src == "marchand" and c == 3 * d[1] / d[2], "prix d'achat d'un composant de Forever : son prix marchand")
-  c, src = glib.PrixAchat(2512, 400)
-  assert(src == "marchand" and c == 20, "prix d'achat d'un objet hors artisanat : 10 pc les 200")
-  assert(glib.PrixAchat(2447, 1) == nil and gns.VENDOR_DB[2447] == nil, "Pacifique, vendu seulement en stock limité (cMaNGOS) : pas de prix marchand")
-  print("Azeroth Commune : base des marchands par catégorie et prix d'achat OK")
-end)() end
-
--- La base des quêtes (#43, #112) : la réserve (QuetesReserve.lua, la sortie du convertisseur sur QuestieDB, un texte par
--- faction), seulement celui du perso ; rien sans souscription.
-do (function()
-  AzerothCommuneDB, AzerothCommuneItems, AzerothCommuneMarket = { souscriptions = {} }, nil, nil
-  gns, glib = session("Alice")
-  charger("QuetesReserve", gns)
-  local d, raison = lireBase(gns, "base des quêtes")
-  assert(d == nil and raison == "pas encore relevé", "sans souscription : rien")
-  gns.souscrire("base des quêtes") -- une question posée
-  local lot
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "source externe" and lot.source == "QuestieDB" and lot.version:find("^%d+%.%d+%.%d+")
-    and lot.date:find("^%d%d%d%d%-%d%d%-%d%d$"), "lot : provenance, version de QuestieDB, date")
-  local q = d[952] -- Bosquet des Anciens, à Sombrivage ; prérequis : Teldrassil (940), à Teldrassil
-  assert(q.zone == 148 and q.prerequis_un[1] == 940 and d[940].zone == 141, "952 : zone et prérequis")
-  assert(q.donneur.pnj == 3516 and q.donneur.objet == nil and d[940].donneur.objet == 673378, "donneur : PNJ, ou objet (ID négatif)")
-  assert(d[93963].races[1] == 95 and #d[93963].races == 1 and q.races[1] == 1 and q.races[5] == 95, "races : raceID, Skyborne 95")
-  assert(d[729].amorces[1] == 730 and d[729].prerequis == nil and d[729].prerequis_un == nil, "730 : une amorce de 729, pas un prérequis")
-  assert(d[99233] and not d[4641] and d[687].prerequis_un[1] == 653, "Alliance : les deux factions oui, la Horde non")
-  local faction = UnitFactionGroup
-  UnitFactionGroup = function() return "Horde" end -- un perso de la Horde
-  d, lot = lireBase(gns, "base des quêtes")
-  UnitFactionGroup = faction
-  assert(lot.provenance == "source externe" and lot.source == "QuestieDB", "Horde : la réserve")
-  assert(d[4641] and d[4641].races[1] == 2 and d[99233] and not d[952], "Horde : les siennes et les deux factions, pas l'Alliance")
-  assert(d[687].prerequis_un[1] == 688 and d[687].donneur.pnj == 2787 and d[78124].zone == 1497, "Horde : ses corrections de faction")
-  assert(lireBase(gns, "base des quêtes")[952], "de retour dans l'Alliance : sa réserve")
-  print("Azeroth Commune : base des quêtes OK")
-end)() end
-
--- La base des quêtes en direct depuis QuestieDB (#111) : présent et contrat accepté → sa base, de la faction du perso, lot
--- « autre add-on » ; absent → la réserve, sans message ; contrat refusé → la réserve, et la sonde prévient une fois.
-do (function()
-  -- Une fausse LibQuestieDB (forme de QuestieDB 1.1.6) : un nombre absent se lit 0, startedBy absent {}.
-  local NOMBRES = { zoneOrSort = true, questLevel = true, requiredLevel = true, requiredRaces = true, requiredClasses = true,
-    nextQuestInChain = true, breadcrumbForQuestId = true }
-  local function entite(t)
-    local ids = {}
-    for id in pairs(t) do ids[#ids + 1] = id end
-    table.sort(ids)
-    return { GetAllIds = function() return ids end, Exists = function(id) return t[id] ~= nil end,
-      Get = function(id, c)
-        local v = t[id] and t[id][c]
-        if v == nil and NOMBRES[c] then return 0 end
-        if v == nil and c == "startedBy" then return {} end
-        return v
-      end }
-  end
-  local ALLIANCE, HORDE = 1 + 4 + 8 + 64 + 2 ^ 32, 2 + 16 + 32 + 128 + 2 ^ 33
-  local function faux(contrat)
-    return { addonName = "QuestieDB",
-      RequireContract = function(v) if contrat == false then return false, "contract mismatch" end return v == 4 end,
-      Enum = { raceMaskById = { [1] = 1, [2] = 2, [3] = 4, [4] = 8, [5] = 16, [6] = 32, [7] = 64, [8] = 128, [95] = 2 ^ 32, [96] = 2 ^ 33 },
-        factionRaceMasks = { Alliance = ALLIANCE, Horde = HORDE } },
-      Support = { Get = function() return { private = { areaIdToUiMapId = "return {[12]=1429}" } } end },
-      Quest = entite({
-        [1] = { name = "Un", zoneOrSort = 12, requiredRaces = ALLIANCE, startedBy = { { 11, 10 } }, nextQuestInChain = 2 },
-        [2] = { name = "Deux", zoneOrSort = 12, preQuestSingle = { 1 }, startedBy = { {}, {}, { 30 } } },
-        [3] = { name = "Amorce", breadcrumbForQuestId = 2, startedBy = { {}, { 20 } } },
-        [4] = { name = "Horde", requiredRaces = HORDE, preQuestGroup = { 1 } } }),
-      Npc = entite({ [10] = { name = "Garde", friendlyToFaction = "A", spawns = { [12] = { { 45.678, 12.3 } } } },
-        [11] = { name = "Grunt", friendlyToFaction = "H" }, [12] = { name = "Kobold" }, [13] = { name = "Kobold" },
-        [14] = { name = "Gnoll" }, [15] = { name = "Murloc" }, [16] = { name = "Harpie" } }),
-      Object = entite({ [20] = { name = "Coffre" } }),
-      Item = entite({ [30] = { name = "Lettre", npcDrops = { 12, 13, 14, 15, 16 } } }) }
-  end
-  C_AddOns = { GetAddOnMetadata = function(a, k) if a == "QuestieDB" and k == "Version" then return "1.1.6" end end }
-  AzerothCommuneDB, AzerothCommuneItems, AzerothCommuneMarket = { souscriptions = {} }, nil, nil
-  gns, glib = session("Alice") -- personnage de l'Alliance
-  charger("QuetesReserve", gns)
-  -- Les textes de la réserve lus (pour être compilés en tables) : aucun tant que QuestieDB est retenu.
-  local construites, textes = 0, gns.quetesReserve
-  gns.quetesReserve = setmetatable({}, { __index = function(_, f) construites = construites + 1 return textes[f] end })
-  LibQuestieDB = faux()
-  assert(lireBase(gns, "base des quêtes") == nil, "sans souscription : rien, même avec QuestieDB")
-  gns.souscrire("base des quêtes") -- une question posée
-  local d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "autre add-on" and lot.source == "QuestieDB" and lot.version == "1.1.6", "lot : autre add-on, sa version")
-  assert(d[1] and d[2] and d[3] and not d[4] and not d[952], "la faction du perso, sans mélange avec la réserve")
-  assert(d[1].suites[1] == 2 and #d[1].suites == 1 and d[2].prerequis_un[1] == 1, "suites inversées (la Horde n'y est pas)")
-  assert(d[2].amorces[1] == 3 and d[1].races[5] == 95 and d[3].races == nil, "amorces ; races (Skyborne 95), nil : toutes")
-  local g = d[1].donneur
-  assert(g.pnj == 10 and g.nom == "Garde" and g.carte == 1429 and g.x == 45.68 and g.y == 12.3, "donneur : le premier amical")
-  assert(d[3].donneur.objet == 20 and d[3].donneur.pnj == nil and d[3].donneur.carte == nil, "donneur : un objet du monde")
-  local o = d[2].origine
-  assert(d[2].objet == 30 and o.nom == "Lettre" and #o.pnjs == 3 and o.pnjs[2] == "Gnoll" and o.objets == nil, "origine : 3 noms")
-  assert(construites == 0, "QuestieDB retenu : la réserve n'a construit aucune table")
-  LibQuestieDB = nil
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "source externe" and d[952] and construites == 1, "QuestieDB absent : la réserve, construite une fois")
-  sortie = {}
-  print = function(...) sortie[#sortie + 1] = table.concat({ ... }, " ") end
-  LibQuestieDB = faux(false)
-  local _, lot1 = lireBase(gns, "base des quêtes")
-  LibQuestieDB = faux(false)
-  local _, lot2 = lireBase(gns, "base des quêtes")
-  print = realPrint
-  assert(lot1.provenance == "source externe" and lot2.provenance == "source externe", "contrat refusé : la réserve")
-  assert(#sortie == 1 and sortie[1]:find("QuestieDB", 1, true) and sortie[1]:find("contract mismatch", 1, true),
-    "contrat refusé : un seul message : " .. table.concat(sortie, " | "))
-  assert(glib.Sondes().QuestieDB.etat == "rouge", "sonde QuestieDB rouge")
-  local ancien = faux(); ancien.RequireContract = nil
-  LibQuestieDB = ancien
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "source externe" and glib.Sondes().QuestieDB.etat == "rouge", "sans RequireContract : incompatible")
-  local sansZones = faux(); sansZones.Support = nil
-  LibQuestieDB = sansZones
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "source externe" and glib.Sondes().QuestieDB.etat == "rouge", "sans ZoneDB : la réserve, sonde rouge")
-  local faction = UnitFactionGroup
-  UnitFactionGroup = function() return nil end
-  LibQuestieDB = faux()
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(d == nil and lot == "pas encore relevé", "faction inconnue : rien pour cette lecture (la réserve est par faction)")
-  UnitFactionGroup = faction
-  d, lot = lireBase(gns, "base des quêtes")
-  assert(lot.provenance == "autre add-on" and d[1] and glib.Sondes().QuestieDB.etat == "vert", "faction connue : choix retenté")
-  LibQuestieDB, C_AddOns = nil, nil
-  print("Azeroth Commune : base des quêtes en direct depuis QuestieDB OK")
-end)() end
+lancerModule("Quetes", "base", { session = session, charger = charger, realPrint = realPrint })
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -2126,6 +913,7 @@ do
   local ns = { signaler = function(e) erreurs[#erreurs + 1] = e end, souscrit = function(t) return souscrit and t == "inventaires" end }
   local function charger(f) assert(loadfile("AzerothCommune/" .. f .. ".lua"))("AzerothCommune", ns) end
   charger("AzerothCommune")
+  charger("Personnage")
   local lib = AzerothCommune
   AzerothCommuneDB = { chars = {
     [MOI] = { nom = "Belegard Marteaudefer" },
@@ -2215,38 +1003,44 @@ end
 do (function()
   local GLOBAUX = GLOBAUX_DU_CHECK
   local verifierGlobal, interface = verifierGlobalDocumente, interfaceDocumentee() -- avant le ménage des globaux
+  local relevesSansSonde = relevesSansSonde
   for k in pairs(_G) do if GLOBAUX[k] == nil then _G[k] = nil end end
   for k, v in pairs(GLOBAUX) do _G[k] = v end
   local noop = function() end
   -- Le jeu, en bouchons, posés avant l'adapter (il garde ceux-là) : ce que lisent les relevés simulés.
-  local horloge = 100
-  GetTime = function() return horloge end
+  -- jeu : l'état des bouchons, que les tests (ici et dans check/<Module>.lua) changent : horloge (GetTime), PNJ (le GUID de la
+  -- fenêtre de PNJ ouverte), sac (le sac à dos : { { itemID, stackCount, hyperlink }, … }), metiers (GetProfessionInfo : { nom,
+  -- rang, plafond } par index), client (le cache d'objets du jeu : [id] = { nom, lien, prix de revente }), demandes (au serveur),
+  -- jointes (la lettre en cours : { { objet, quantité }, … }).
+  local jeu = { horloge = 100, sac = {}, metiers = { { "Minage", 140, 225 }, { "Couture", 60, 75 } }, client = {}, demandes = {},
+    jointes = {} }
+  GetTime = function() return jeu.horloge end
   local MOI, ALT, ALT2, AILLEURS = "Player-6942-0000BE1E", "Player-6942-00000A17", "Player-6942-00000A18", "Player-7000-00000A19"
-  local PNJ -- le GUID de la fenêtre de PNJ ouverte
-  local function guidDe(u) if u == "player" then return MOI elseif u == "npc" then return PNJ end end
+  local function guidDe(u) if u == "player" then return MOI elseif u == "npc" then return jeu.PNJ end end
   UnitGUID = guidDe
   strsplit = function(sep, x) local t = {} for v in (x .. sep):gmatch("(.-)" .. sep) do t[#t + 1] = v end return unpack(t) end
   local function lien(id) return ("|cffffffff|Hitem:%d::::::::|h[objet]|h|r"):format(id) end
-  local sac = {} -- le sac à dos du jeu : { { itemID, stackCount, hyperlink }, … }
   Enum = { BagIndex = { Backpack = 0 } }
-  C_Container = { GetContainerNumSlots = function(b) return b == 0 and #sac or 0 end,
-    GetContainerItemInfo = function(b, i) return b == 0 and sac[i] or nil end }
-  local metiersDuJeu = { { "Minage", 140, 225 }, { "Couture", 60, 75 } }
+  C_Container = { GetContainerNumSlots = function(b) return b == 0 and #jeu.sac or 0 end,
+    GetContainerItemInfo = function(b, i) return b == 0 and jeu.sac[i] or nil end }
   GetProfessions = function() return 1, 2 end
-  GetProfessionInfo = function(i) local m = metiersDuJeu[i] return m[1], nil, m[2], m[3] end
+  GetProfessionInfo = function(i) local m = jeu.metiers[i] return m[1], nil, m[2], m[3] end
   C_SkillInfo = { GetNumSkillLines = function() return 0 end }
-  local client, demandes = {}, {} -- le cache d'objets du jeu : [id] = { nom, lien, prix de revente } ; les demandes au serveur
-  C_Item = { GetItemInfo = function(id) local o = client[id] if o then return o[1], o[2], 1, 1, 1, nil, nil, 20, nil, nil, o[3] end end,
-    RequestLoadItemDataByID = function(id) demandes[#demandes + 1] = id end }
+  C_Item = { GetItemInfo = function(id) local o = jeu.client[id] if o then return o[1], o[2], 1, 1, 1, nil, nil, 20, nil, nil, o[3] end end,
+    RequestLoadItemDataByID = function(id) jeu.demandes[#jeu.demandes + 1] = id end }
   C_AuctionHouse = { StartCommoditiesPurchase = noop, ConfirmCommoditiesPurchase = noop, PlaceBid = noop }
-  local jointes = {} -- la lettre en cours : { { objet, quantité }, … }
+  C_Map = { GetBestMapForUnit = noop } -- où l'on voit un PNJ (maître, marchand)
+  GetZoneText, GetSubZoneText = function() return "Hurlevent" end, function() return "" end
   SendMail = noop
-  GetSendMailItem = function(i) local j = jointes[i] if j then return "x", j[1], "t", j[2], 1 end end
-  GetSendMailItemLink = function(i) local j = jointes[i] if j then return lien(j[1]) end end
+  GetSendMailItem = function(i) local j = jeu.jointes[i] if j then return "x", j[1], "t", j[2], 1 end end
+  GetSendMailItemLink = function(i) local j = jeu.jointes[i] if j then return lien(j[1]) end end
   print = function() end -- les messages du socle (« hôtel des ventes lu ») ; rendu à la fin
   local AC = dofile("AzerothCommune/tests/adaptateur/socle.lua")
   local lib, ns = AzerothCommune, AC.ns
   local function dire(m) GLOBAUX.print("Azeroth Commune : " .. m .. " OK") end
+  -- Ce que lisent les phases « questions » des modules (check/<Module>.lua).
+  local Q = { AC = AC, lib = lib, ns = ns, jeu = jeu, MOI = MOI, ALT = ALT, ALT2 = ALT2, AILLEURS = AILLEURS, lien = lien, noop = noop,
+    dire = dire, guidDe = guidDe }
 
   -- L'adapter : le socle chargé, jamais dans la TOC ni dans le zip.
   assert(type(lib.Inventaire) == "function" and AC.moi() == MOI, "le socle chargé par l'adapter, le connecté du jeu")
@@ -2258,6 +1052,16 @@ do (function()
   end
   assert(not io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):find("tests", 1, true), "l'adapter n'est pas dans la TOC")
   assert(io.open("AzerothCommune/.pkgmeta"):read("*a"):find("\n  - tests\n", 1, true), "tests/ n'est pas dans le zip")
+  -- Chaque type déclare une sonde par relevé (#131) : chaque champ de son rangement (et sa SavedVariable) nomme une sonde
+  -- déclarée ; un relevé sans sonde fait échouer.
+  local sansSonde = relevesSansSonde(ns, lib.Sondes())
+  assert(#sansSonde == 0, "un relevé sans sonde : " .. table.concat(sansSonde, ", "))
+  assert(#ns.types == 9, "les types du socle, tous déclarés et vérifiés : " .. #ns.types)
+  local essai = { types = { { nom = "essai", rangement = { persos = { "a" }, base = { "b" }, sv = "EssaiDB" },
+    sondes = { a = "build", b = "pas déclarée" } } }, relevesDu = ns.relevesDu }
+  assert(table.concat(relevesSansSonde(essai, lib.Sondes()), ",") == "essai : EssaiDB,essai : b",
+    "un type qui déclare des relevés sans sonde (ou une sonde pas déclarée) est trouvé")
+  dire("chaque type déclare une sonde par relevé")
 
   -- Souscription implicite, avant la connexion : la question souscrit à ses types, aucun relevé ne part (celui de la connexion suit).
   AC.remplir{}
@@ -2281,275 +1085,40 @@ do (function()
   assert(AzerothCommuneDB.souscriptions.inventaires == vieille, "au plus une fois par session et par type")
   dire("souscription implicite, relevé aussitôt")
 
-  -- Inventaire : par objet et par lieu, rempli en forme de réponse ; nil pour un personnage jamais relevé.
-  AC.remplir{ inventaires = {
-    [MOI] = { [3575] = { sacs = 20, banque = 5 }, [2589] = { courrier = 2, equipe = 1 } },
-    [ALT] = { [2772] = { sacs = 3, courrier = 4 } } } }
-  local inv = lib.Inventaire()
-  assert(inv[3575].sacs == 20 and inv[3575].banque == 5 and inv[3575].courrier == 0 and inv[3575].equipe == 0, "sacs et banque")
-  assert(inv[2589].courrier == 2 and inv[2589].equipe == 1 and inv[2589].sacs == 0, "courrier et équipé, des nombres")
-  assert(lib.Inventaire(MOI)[3575].sacs == 20 and lib.Inventaire(ALT)[2772].courrier == 4, "par GUID, un autre personnage")
-  assert(lib.Inventaire(ALT2) == nil, "jamais relevé : nil")
-  -- Les sacs du connecté : ceux de l'instant, pas ceux du dernier relevé.
-  AC.remettre()
-  sac = { { itemID = 2772, stackCount = 5, hyperlink = lien(2772) } }
-  AC.evenement("PLAYER_LOGIN") -- le relevé de la connexion (sacs : 5 minerais)
-  sac[1].stackCount, sac[2] = 12, { itemID = 3575, stackCount = 1, hyperlink = lien(3575) }
-  inv = lib.Inventaire()
-  assert(inv[2772].sacs == 12 and inv[3575].sacs == 1, "sacs du connecté lus à l'instant")
-  -- Le courrier, complété des achats à l'HV (Achats.lua) et des lettres envoyées à mes personnages (Lettres.lua).
-  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" } },
-    inventaires = { [MOI] = { [2772] = { courrier = 1 } }, [ALT] = {} } }
-  C_AuctionHouse.StartCommoditiesPurchase(2772, 10)
-  AC.evenement("COMMODITY_PRICE_UPDATED", 50, 500)
-  C_AuctionHouse.ConfirmCommoditiesPurchase(2772, 10)
-  AC.evenement("COMMODITY_PURCHASE_SUCCEEDED")
-  assert(lib.Inventaire()[2772].courrier == 11, "achat à l'HV : au courrier tout de suite")
-  jointes = { { 3575, 20 } }
-  SendMail("durgan", "Pour le projet", "")
-  AC.evenement("MAIL_SEND_SUCCESS")
-  assert(lib.Inventaire(ALT)[3575].courrier == 20, "lettre envoyée à mon personnage : à son courrier")
-  dire("inventaire")
+  lancerModule("Personnage", "questions", Q)
+  lancerModule("Personnage", "sondesReleves", Q)
 
-  -- Métiers : les deux relevés fusionnés (le meilleur rang, le plus grand plafond) ; connues sans difficulté, nil sans recette
-  -- relevée. Relevés simulés : la fiche (connexion) puis la fenêtre du métier.
-  AC.remettre()
-  AC.evenement("PLAYER_LOGIN")
-  C_TradeSkillUI = {
-    GetBaseProfessionInfo = function() return { professionName = "Minage", skillLevel = 150, maxSkillLevel = 225 } end,
-    GetAllRecipeIDs = function() return { 3307, 3308 } end,
-    GetRecipeInfo = function(id) return { name = "Recette " .. id, learned = id == 3307, relativeDifficulty = 2 } end,
-    GetRecipeSchematic = function(id) return { outputItemID = id + 268, quantityMin = 1, quantityMax = 1,
-      reagentSlotSchematics = { { reagents = { { itemID = 2772 } }, quantityRequired = 1 } } } end,
-  }
-  AC.evenement("TRADE_SKILL_LIST_UPDATE")
-  m = lib.Metiers()
-  assert(m.Minage.rang == 150 and m.Minage.max == 225, "fenêtre (150) meilleure que la fiche (140) : 150")
-  assert(m.Minage.connues[3307] == true and m.Minage.connues[3308] == nil, "connues : true, plus de difficulté")
-  assert(m.Couture.rang == 60 and m.Couture.connues == nil, "métier sans recette relevée : connues nil")
-  local rappels = {}
-  assert(lib.QuandChange("Metiers", function(q) rappels[#rappels + 1] = q end), "QuandChange : la question nommée")
-  metiersDuJeu[1][2] = 160
-  AC.evenement("SKILL_LINES_CHANGED") -- un gain de compétence : la fiche relue, signalée
-  assert(lib.Metiers().Minage.rang == 160 and rappels[1] == "Metiers", "gain relu : le meilleur des deux, rappel")
-  assert(lib.QuandChange("Inventaire", noop) == nil, "pas de rappel pour cette question : nil")
-  -- L'adapter simule le relevé pour les tests d'un add-on (AC.signaler) : les mêmes rappels.
-  AC.signaler("Metiers")
-  assert(#rappels == 2 and rappels[2] == "Metiers" and not pcall(AC.signaler, "Inventaire"), "AC.signaler : les rappels de QuandChange")
-  C_TradeSkillUI = nil
-  -- Remplis : d'autres personnages, et qui sait fabriquer (le connecté d'abord, puis par nom).
-  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde" }, [ALT2] = { nom = "Alice Dupont" } }, metiers = {
-    [ALT] = { Forge = { rang = 50, max = 75, connues = { [2662] = true } } },
-    [ALT2] = { Forge = { rang = 10, max = 75, connues = { [2662] = true } } },
-    [MOI] = { Forge = { rang = 1, max = 75, connues = { [2662] = true } }, Minage = { rang = 30, max = 75 } } } }
-  local qui = lib.QuiSaitFabriquer(2662)
-  assert(#qui == 3 and qui[1] == MOI and qui[2] == ALT2 and qui[3] == ALT, "le connecté d'abord, puis par nom")
-  assert(#lib.QuiSaitFabriquer(9999) == 0, "personne : {}")
-  assert(lib.Metiers(ALT).Forge.rang == 50 and lib.Metiers(ALT).Forge.connues[2662] and lib.Metiers(MOI).Minage.connues == nil
-    and lib.Metiers(AILLEURS) == nil, "métiers d'un autre ; jamais relevé : nil")
-  -- Revue de #129 : un métier abandonné (recettes relevées, plus dans la fiche) n'est plus rendu.
-  AzerothCommuneDB.chars[AILLEURS] = { professions = { { name = "Couture", rank = 10, max = 75 } },
-    recipes = { Minage = { rank = 150, max = 150, known = { [1] = "optimal" } }, Couture = { rank = 5, max = 75, known = { [2] = true } } },
-  }
-  local ab = lib.Metiers(AILLEURS)
-  assert(ab.Minage == nil and ab.Couture.rang == 10 and ab.Couture.connues[2], "métier abandonné : plus rendu")
-  AzerothCommuneDB.chars[AILLEURS] = nil
-  dire("métiers, qui sait fabriquer, QuandChange")
 
-  -- Cours et état de l'HV : le scan du socle (un objet absent : plus en vente) ; la ligne en mots du langage commun.
-  local TIERS = { { price = 300, qty = 10 }, { price = 310, qty = 30 } }
-  AC.remplir{ cours = { [3575] = { min = 300, qty = 40, tiers = TIERS, auctions = 4 } }, scan = "05/12 10:00" }
-  local l = lib.Cours(3575)
-  assert(l.min == 300 and l.qty == 40 and l.tiers[2].price == 310 and l.auctions == nil and l.sources == nil, "min, qty, tiers")
-  assert(lib.Cours(2772).qty == 0 and lib.Cours(2772).min == nil, "absent du scan : plus en vente")
-  local etat = lib.EtatHV()
-  assert(etat.scan == "05/12 10:00" and etat.fournisseur == nil, "date du scan, pas de fournisseur")
-  -- Le cache d'une image : la même ligne dans l'image ; relue à l'image suivante ; vidée par un relevé, même dans l'image.
-  assert(lib.Cours(3575) == l, "même image : la même ligne")
-  horloge = horloge + 1
-  local l2 = lib.Cours(3575)
-  assert(l2 ~= l and l2.min == 300, "image suivante : relue")
-  local enVente = { { 3575, 5, 1250 } } -- { objet, quantité, prix de la pile }
-  C_AuctionHouse.GetNumReplicateItems = function() return #enVente end
-  C_AuctionHouse.GetReplicateItemInfo = function(i)
-    local a = enVente[i + 1]
-    return nil, nil, a[2], nil, nil, nil, nil, nil, nil, a[3], nil, nil, nil, nil, nil, nil, a[1]
-  end
-  local cours = {}
-  assert(lib.QuandChange("Cours", function(q) cours[#cours + 1] = q end))
-  AC.evenement("AUCTION_HOUSE_SHOW")
-  AC.evenement("REPLICATE_ITEM_LIST_UPDATE") -- le scan de l'HV lu, dans la même image
-  AC.evenement("AUCTION_HOUSE_CLOSED")
-  local l3 = lib.Cours(3575)
-  assert(l3 ~= l2 and l3.min == 250 and l3.qty == 5 and cours[1] == "Cours", "scan lu : cache vidé, nouvelle ligne, rappel")
-  assert(lib.EtatHV().scan ~= "05/12 10:00", "état : le nouveau scan")
-  -- Sans scan du socle : un fournisseur (Auctionator), sans paliers ; le cache le garde le temps d'une image.
-  AC.remplir{}
-  local prix = { [2772] = 95 }
-  Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(_, id) return prix[id] end,
-    GetAuctionAgeByItemID = function() return 0 end } } }
-  local a = lib.Cours(2772)
-  assert(a.min == 95 and a.tiers == nil and lib.EtatHV().fournisseur == "Auctionator" and lib.EtatHV().scan == nil, "fournisseur")
-  prix[2772] = 80
-  assert(lib.Cours(2772) == a and a.min == 95, "même image : la ligne gardée, mille prix sans saccade")
-  horloge = horloge + 1
-  assert(lib.Cours(2772).min == 80, "image suivante : relue")
-  prix[2772] = 70
-  AC.remplir{}
-  assert(lib.Cours(2772).min == 70, "remplir vide le cache")
-  Auctionator = nil
-  AC.remplir{}
-  assert(lib.Cours(2772) == nil and lib.EtatHV().scan == nil and lib.EtatHV().fournisseur == nil, "rien : nil")
-  dire("cours, état de l'HV, cache d'une image")
+  lancerModule("HV", "questions", Q)
 
-  -- Prix d'achat sans tables : marchands et HV du socle ; les prix des marchands gardés le temps d'une image, vidés quand un
-  -- marchand est vu. L'ancienne forme (lib:PrixAchat(id, qty, hv, marchands)) est retirée (#129).
-  AC.remplir{ marchands = { [2880] = 100 }, cours = {
-    [2880] = { min = 90, qty = 50, tiers = { { price = 90, qty = 50 } } },
-    [2772] = { min = 100, qty = 5, tiers = { { price = 100, qty = 5 } } } } }
-  local c, src, partiel = lib.PrixAchat(2880, 2)
-  assert(c == 180 and src == "HV" and partiel == false, "HV moins chère : palier par palier")
-  c, src, partiel = lib.PrixAchat(2772, 8)
-  assert(c == 800 and src == "HV" and partiel == true, "pas assez à l'HV : le reste au dernier palier, partiel")
-  assert(lib.PrixAchat(4242, 1) == nil, "ni marchand ni HV : nil")
-  PNJ = "Creature-0-0-0-0-4242-0"
-  GetMerchantNumItems = function() return 1 end
-  GetMerchantItemID = function() return 2880 end
-  C_MerchantFrame = { GetItemInfo = function() return { name = "Fil", price = 40, stackCount = 1, numAvailable = -1 } end }
-  C_Map = { GetBestMapForUnit = noop }
-  GetZoneText, GetSubZoneText = function() return "Hurlevent" end, function() return "" end
-  AC.evenement("MERCHANT_SHOW") -- un marchand vu, dans la même image
-  c, src = lib.PrixAchat(2880, 2)
-  assert(c == 80 and src == "marchand", "marchand vu : les prix des marchands relus, même image")
-  assert(lib.PrixMarchands == nil and select("#", lib.PrixAchat(2880, 2, { [2880] = { min = 10 } }, {})) == 2
-    and lib.PrixAchat(2880, 2, { [2880] = { min = 10 } }, {}) == 80, "plus de tables passées au socle : ignorées")
-  dire("prix d'achat")
 
-  -- Dépôt : prix de revente × taux pour 8 h × facteur de durée × quantité, minimum respecté ; mesuré à l'HV (relevé simulé).
-  AC.remplir{ objets = { [2589] = { nom = "Étoffe de lin", prixRevente = 25 } } }
-  assert(lib.Depot(2589, 10, 8) == 50 and lib.Depot(2589, 10) == 50, "8 h, avant mesure : 20 % du prix de revente")
-  assert(lib.Depot(2589, 10, 24) == 150 and lib.Depot(2589, 10, 2) == 25, "24 h : trois fois 8 h ; 2 h : la moitié")
-  assert(lib.Depot(424242, 3, 8) == 1 and lib.Depot(2589, 10, 12) == nil, "sans prix de revente : le minimum ; 12 h : nil")
-  ns.VENDOR_DB = { [2589] = { 10, 1, "1", 25 } } -- l'objet que le socle mesure (revente 25)
-  C_AuctionHouse.CalculateCommodityDeposit = function(_, duree, n) assert(duree == 2, "mesuré pour 8 h") return n == 1 and 100 or n * 25 * 0.15 end
-  AC.evenement("AUCTION_HOUSE_SHOW")
-  AC.evenement("AUCTION_HOUSE_CLOSED")
-  assert(lib.Depot(2589, 10, 8) == 100, "minimum mesuré : 1 pa")
-  assert(lib.Depot(2589, 100, 8) == 375 and lib.Depot(2589, 100, 24) == 1125, "taux mesuré (15 % pour 8 h), 24 h : 45 %")
-  dire("dépôt à 8 h et à 24 h")
 
-  -- Personnages : le connecté lu dans le jeu, les autres d'après leur fiche ; MonPersonnage (la règle des lettres).
-  AC.remplir{ personnages = { [ALT] = { nom = "Durgan Bourselourde", niveau = 42, faction = "Horde" },
-    [ALT2] = { nom = "Alice Dupont", niveau = 12, faction = "Alliance" }, [AILLEURS] = { nom = "Homonyme Lointain" } } }
-  local p = lib.Personnage()
-  assert(p.guid == MOI and p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "le connecté")
-  p = lib.Personnage(ALT)
-  assert(p.nom == "Durgan Bourselourde" and p.niveau == 42 and p.faction == "Horde", "un autre : sa fiche")
-  assert(lib.Personnage("Player-6942-0000DEAD") == nil, "inconnu : nil")
-  local tous = lib.Personnages()
-  assert(#tous == 4 and tous[1].guid == MOI and tous[2].guid == ALT2 and tous[3].guid == ALT, "le connecté d'abord, puis par nom")
-  for _, nom in ipairs({ "durgan", "Durgan Bourselourde", "DURGAN-Forgefer", " Durgan " }) do
-    assert(lib.MonPersonnage(nom) == ALT, "désigne mon personnage : « " .. nom .. " »")
-  end
-  assert(lib.MonPersonnage("Durgan Autrenom") == nil and lib.MonPersonnage("Homonyme") == nil and lib.MonPersonnage(nil) == nil,
-    "un autre nom de famille, un autre royaume, rien : nil")
-  AC.remplir{}
-  AC.evenement("PLAYER_LOGIN") -- la fiche du connecté, écrite à sa connexion
-  UnitGUID = function(u) if u == "player" then return ALT end end -- plus tard, connecté sur un autre de mes personnages
-  p = lib.Personnage(MOI)
-  assert(p.nom == "Belegard Marteaudefer" and p.niveau == 60 and p.faction == "Alliance", "fiche écrite à la connexion")
-  UnitGUID = guidDe
-  dire("personnage, personnages, MonPersonnage")
 
-  -- Objet : du relevé, à défaut du catalogue, à défaut du cache du jeu ; inconnu : demandé au serveur, retenu pour la session.
-  AC.remplir{ objets = { [3575] = { nom = "Barre de fer", lien = lien(3575), prixRevente = 100 } } }
-  local o = lib.Objet(3575)
-  assert(o.nom == "Barre de fer" and o.lien == lien(3575) and o.prixRevente == 100, "l'objet relevé")
-  o.nom = "touché"
-  assert(lib.Objet(3575).nom == "Barre de fer" and lib.NomObjet(3575) == lien(3575), "une copie ; NomObjet sans tables")
-  AC.remplir{}
-  ns.catalogueObjets = { [2590] = { name = "Étoffe de laine", quality = 1 } }
-  client[2590] = { "Wool Cloth", lien(2590), 33 }
-  o = lib.Objet(2590)
-  assert(o.nom == "Étoffe de laine" and o.lien == lien(2590) and o.prixRevente == 33, "nom du catalogue, lien et prix du jeu")
-  demandes = {}
-  assert(lib.Objet(7777) == nil and lib.Objet(7777) == nil and #demandes == 1 and demandes[1] == 7777, "inconnu : demandé une fois")
-  client[7777] = { "Épice", lien(7777), 5 }
-  AC.evenement("ITEM_DATA_LOAD_RESULT", 7777, true)
-  client[7777] = nil -- le cache du jeu l'oublie
-  o = lib.Objet(7777)
-  assert(o and o.nom == "Épice" and o.prixRevente == 5 and lib.NomObjet(424243) == "objet 424243", "retenu pour la session")
-  -- La demande des noms des objets des recettes vues passe dans le socle : une fois par recette et par session.
-  demandes = {}
-  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = { { id = 2776, qty = 1 } } } },
-    objets = { [3577] = { nom = "Barre d'or" } } } -- nommé, sans lien : pas demandé (le catalogue nomme presque tout)
-  assert(lib.BaseDesRecettes()[3308].output == 3577 and #demandes == 1 and demandes[1] == 2776, "seul le composant sans nom : demandé")
-  lib.BaseDesRecettes()
-  assert(#demandes == 1, "une fois par session")
-  dire("objet, noms des objets des recettes vues")
+  lancerModule("Objets", "questions", Q)
 
-  -- Trouver et chercher un objet sans tables : les objets et la base des recettes du socle.
-  AC.remplir{ objets = { [3575] = { nom = "Barre de fer" }, [3576] = { nom = "Barre d'étain" } },
-    recettes = { [2662] = { profession = "Forge", name = "Cuirasse en cuivre", output = 2852, reagents = {} } } }
-  assert(lib.TrouverObjet("barre DE fer") == 3575 and lib.TrouverObjet("cuirasse en cuivre") == 2852
-    and lib.TrouverObjet(lien(42)) == 42 and lib.TrouverObjet("rien") == nil, "nom, recette, lien")
-  lib.Objet(8889) -- inconnu : demandé au serveur, qui l'envoie
-  client[8889] = { "Graine de pierre", lien(8889), 1 }
-  AC.evenement("ITEM_DATA_LOAD_RESULT", 8889, true)
-  client[8889] = nil
-  assert(lib.TrouverObjet("graine de PIERRE") == 8889, "un nom arrivé du serveur pendant la session (#129)")
-  local t = lib.ChercherObjets("barre")
-  assert(#t == 2 and t[1].id == 3575 and lib.ChercherObjets("cuirasse")[1].fabricable, "chercher : objets et recettes")
-  AC.remplir{ objets = { [4000] = { nom = "Barre de mithril" } } }
-  assert(#lib.ChercherObjets("barre") == 1, "remplir refait l'index de la recherche")
-  dire("trouver et chercher un objet")
 
-  -- Les deux bases rendues entières, en lecture seule par contrat : l'adapter signale toute modification.
-  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = {} } },
-    quetes = { [952] = { nom = "Bosquet des Anciens", zone = 148, prerequis_un = { 940 } } } }
-  local base, quetes = lib.BaseDesRecettes(), lib.BaseDesQuetes()
-  assert(base[3308].name == "Fondre l'or" and quetes[952].zone == 148, "les bases remplies")
-  assert(pcall(AC.verifier), "rien de modifié : rien à dire")
-  base, quetes = lib.BaseDesRecettes(), lib.BaseDesQuetes()
-  base[3308].name = "touché"
-  quetes[953] = { nom = "ajoutée" }
-  local ok, err = pcall(AC.verifier)
-  assert(not ok and err:find("base des recettes, 3308 modifiée", 1, true) and err:find("base des quêtes, 953 ajoutée", 1, true), tostring(err))
-  assert(pcall(AC.verifier), "signalé une fois")
-  -- Gardée jusqu'au prochain relevé qui la change (#129) : la même table ; la question souscrit aussi aux maîtres de métier.
-  AC.remplir{ recettes = { [3308] = { profession = "Minage", name = "Fondre l'or", output = 3577, reagents = {} } } }
-  AzerothCommuneDB.souscriptions = {}
-  base = lib.BaseDesRecettes()
-  assert(lib.BaseDesRecettes() == base and ns.souscrit("maîtres de métier"), "la même table ; souscrit aux maîtres de métier")
-  AC.remplir{}
-  assert(lib.BaseDesRecettes() == nil and lib.BaseDesQuetes() == nil, "rien de relevé, sans réserve : nil")
-  dire("bases des recettes et des quêtes, lecture seule")
+  lancerModule("Recettes", "questions", Q)
+  lancerModule("Recettes", "sondesReleves", Q)
+  lancerModule("Marchands", "sondesReleves", Q)
 
-  -- Maîtres d'un métier, avec ce qu'ils enseignent : remplis, puis un maître relevé en jeu (fenêtre de maître simulée).
-  AC.remplir{ maitres = { Forge = { { pnj = 5, nom = "Forgeron", carte = 1429, x = 41.8, y = 67, faction = "Alliance",
-    services = { { nom = "Forge de compagnon", competence = 50, prix = 450, niveau = 10 },
-      { nom = "Cuirasse en cuivre", competence = 10, prix = 100, objet = 2852 } } }, { pnj = 7, nom = "Grak" } } },
-    recettes = { [2662] = { profession = "Forge", name = "Cuirasse en cuivre", output = 2852, reagents = {} } } }
-  local f = lib.MaitresDuMetier("Forge")
-  assert(#f == 2 and f[1].pnj == 5 and f[1].faction == "Alliance" and f[1].carte == 1429 and #f[1].services == 2
-    and f[1].services[1].prix == 450 and f[1].services[1].competence == 50 and f[1].services[2].objet == 2852
-    and f[2].services == nil, "maîtres et services ; un maître jamais relevé : services nil")
-  assert(lib.MaitresDuMetier("Couture") == nil, "métier sans maître connu : nil")
-  PNJ = "Creature-0-0-0-0-7-0"
-  GetNumTrainerServices = function() return 1 end
-  GetTrainerServiceInfo = function() return "Forge d'expert", "", "available" end
-  GetTrainerServiceSkillReq = function() return "Forge", 125 end
-  GetTrainerServiceCost = function() return 10000 end
-  GetTrainerServiceLevelReq = function() return 20 end
-  local avant = lib.BaseDesRecettes()
-  assert(avant[2662].prix_maitre == 100 and avant[2662].level == 10, "la base des recettes : le prix et la compétence du maître")
-  AC.evenement("TRAINER_SHOW")
-  assert(lib.BaseDesRecettes() ~= avant and lib.BaseDesRecettes()[2662].prix_maitre == 100, "un maître relevé : la base refaite")
-  local grak = lib.MaitresDuMetier("Forge")[2]
-  assert(grak.pnj == 7 and grak.services[1].nom == "Forge d'expert" and grak.services[1].competence == 125
-    and grak.services[1].prix == 10000 and grak.services[1].niveau == 20, "un maître relevé : ce qu'il enseigne")
-  dire("maîtres d'un métier, avec leurs services")
+
 
   AC.remettre()
   print = GLOBAUX.print
 end)() end
+
+-- Les tests des modules (#131) : chaque fichier de check/ a été lancé, et aucun n'est dans la TOC ni dans le zip.
+do
+  local liste, vus = io.popen("ls AzerothCommune/check"), 0
+  for f in liste:lines() do
+    local nom = f:match("^(.+)%.lua$")
+    local m = nom and MODULES_TESTES[nom]
+    assert(m and next(MODULES_TESTES[m]), "check/" .. f .. " : jamais lancé par check.lua")
+    for phase in pairs(m) do assert(MODULES_TESTES[m][phase], "check/" .. f .. " : phase jamais lancée, " .. phase) end
+    vus = vus + 1
+  end
+  liste:close()
+  assert(vus > 0 and not io.open("AzerothCommune/AzerothCommune.toc"):read("*a"):find("check", 1, true), "check/ n'est pas dans la TOC")
+  assert(io.open("AzerothCommune/.pkgmeta"):read("*a"):find("\n  - check\n", 1, true), "check/ n'est pas dans le zip")
+  GLOBAUX_DU_CHECK.print(("Azeroth Commune : %d fichiers de tests des modules lancés, hors TOC et zip OK"):format(vus))
+end
