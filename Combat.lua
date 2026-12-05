@@ -5,6 +5,7 @@
 --                                 (« lecture inconnue », « pas une fonction »). La même fn suivie deux fois : inscrite une fois.
 --   ns.nePlusSuivre(lecture, fn) : fn n'est plus rappelé ; le dernier suiveur parti, le socle cesse d'écouter le jeu (privé :
 --                                 aucun add-on ne l'appelle encore).
+--   AC:Aura(unite, sort, filtre), AC:DureeAura(unite, aura) : une question à paramètres, pas une lecture suivie (voir plus bas).
 --   AC:PVDuFamilier(courbe)     : les PV du familier passés par une courbe (C_CurveUtil) que le jeu évalue, tels quels.
 -- valeur : nil = inconnu, jamais « non » ; une valeur secrète passe telle quelle, pour l'affichage seulement (la portée,
 -- le familier, les munitions et l'aspect, calculés, n'en rendent jamais : une réponse secrète y donne nil). Une table
@@ -364,25 +365,65 @@ ns.declarerSonde("munitions",
 -- note le combat, puis pour chaque aspect la réponse des auras (true : trouvé) et celle de ShouldSpellAuraBeSecret.
 local ASPECTS = { { "faucon", 13165 }, { "singe", 13163 }, { "guépard", 5118 }, { "meute", 13159 }, { "bête", 13161 },
                   { "nature", 20043 } }
-local function aspect()
+-- Aura (PRD AzerothCommune#138) : « cette unité porte-t-elle cette aura ? ». C'est la règle du doute, écrite ici une
+-- seule fois pour tous les modules ; « aspect » la pose pour chaque aspect.
+--   AC:Aura(unite, sort, filtre) : la table de l'aura (celle du jeu : la lire, jamais la modifier ; ses champs secrets
+--                                  passent tels quels), false (absente, et c'est certain) ou nil (on ne sait pas).
+--     sort   : un ID de sort (lu par son nom, C_Spell.GetSpellName : tous les rangs le portent, dans toute langue du
+--              client) ou un nom ;
+--     filtre : celui de C_UnitAuras.GetAuraDataBySpellName, "HELPFUL" par défaut ("HELPFUL|PLAYER", "HARMFUL"…).
+--   Doute (nil) : réponse en erreur, secrète, API absente, nom de sort illisible. Rien trouvé : false hors combat ;
+--   en combat, false seulement pour un ID dont C_Secrets.ShouldSpellAuraBeSecret répond non (en combat, une aura
+--   secrète peut ne pas être rendue du tout), sinon nil.
+--   AC:DureeAura(unite, aura)    : l'objet de durée du jeu (C_UnitAuras.GetAuraDuration), tel quel (peut être secret,
+--                                  pour les widgets : jamais comparé), ou nil sans aura ou sans réponse.
+-- La sonde « aura » note le combat, la réponse des auras (true : trouvée) et celle de ShouldSpellAuraBeSecret.
+-- ponytail: une question, pas une lecture suivie (pas de Suivre("aura", …) ni d'écoute d'UNIT_AURA) ; les modules la
+-- posent quand ils se rafraîchissent. À suivre si le sondage 10 fois par seconde pèse.
+-- Rend : le résultat, puis les trois notes de la sonde.
+local function chercher(unite, sort, filtre)
   local auras, secrets, sorts = C_UnitAuras or {}, C_Secrets or {}, C_Spell or {}
-  local combat, a = demander(InCombatLockdown)
+  local id, nom = nil, sort
+  if type(sort) == "number" then id, nom = sort, brut(sorts.GetSpellName, sort) end
+  local combat, combatNote = demander(InCombatLockdown)
+  local aura, n
+  if type(nom) == "string" then aura, n = brut(auras.GetAuraDataBySpellName, unite, nom, filtre or "HELPFUL")
+  else n = "pas de nom (" .. tostring(sort) .. ")" end
+  local lisible, m
+  if id then lisible, m = demander(secrets.ShouldSpellAuraBeSecret, id) end
+  local resultat
+  if type(aura) == "table" then n, resultat = true, aura
+  elseif n ~= nil or combat == nil then resultat = nil
+  elseif not combat then resultat = false
+  elseif lisible == false then resultat = false end -- en combat : lisible seulement si le jeu le dit
+  return resultat, combatNote, n, m
+end
+function lib:Aura(unite, sort, filtre)
+  local resultat, a, b, c = chercher(unite, sort, filtre)
+  ns.sonder("aura", a, b, c)
+  return resultat
+end
+ns.declarerSonde("aura",
+  "InCombatLockdown rend oui ou non ; C_UnitAuras.GetAuraDataBySpellName l'aura ou rien, C_Secrets.ShouldSpellAuraBeSecret "
+    .. "oui ou non : ni absents, ni secrets, ni en erreur",
+  function(combat, n, m) return type(combat) == "boolean" and (n == nil or n == true) and (m == nil or type(m) == "boolean") end)
+function lib:DureeAura(unite, aura)
+  if type(aura) ~= "table" or not C_UnitAuras or not C_UnitAuras.GetAuraDuration then return nil end
+  local ok, duree = pcall(C_UnitAuras.GetAuraDuration, unite, aura.auraInstanceID)
+  if ok then return duree end -- tel quel : peut être secret, jamais comparé ici
+end
+
+local function aspect()
+  local _, a = demander(InCombatLockdown)
   local notes, actif, inconnu = { a }, nil, false
   for i, asp in ipairs(ASPECTS) do
-    local nom = brut(sorts.GetSpellName, asp[2])
-    local aura, n
-    if type(nom) == "string" then aura, n = brut(auras.GetAuraDataBySpellName, "player", nom, "HELPFUL|PLAYER")
-    else n = "pas de nom (" .. asp[2] .. ")" end
-    if type(aura) == "table" then n, actif = true, actif or asp[1]
-    elseif n ~= nil then inconnu = true end
-    local _, m = demander(secrets.ShouldSpellAuraBeSecret, asp[2])
+    local aura, _, n, m = chercher("player", asp[2], "HELPFUL|PLAYER")
+    if type(aura) == "table" then actif = actif or asp[1] elseif aura == nil then inconnu = true end
     notes[2 * i], notes[2 * i + 1] = n, m -- des nil parmi les notes : pas de #notes
   end
   ns.sonder("aspect", unpack(notes, 1, 1 + 2 * #ASPECTS))
   if actif then return actif end
-  if inconnu or combat == nil then return nil end
-  if not combat then return "aucun" end
-  for i = 3, 1 + 2 * #ASPECTS, 2 do if notes[i] ~= false then return nil end end -- en combat : lisibles seulement si le jeu le dit
+  if inconnu then return nil end
   return "aucun"
 end
 ns.declarerSonde("aspect",
