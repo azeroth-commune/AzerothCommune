@@ -275,7 +275,7 @@ function M.scan(ctx)
   C_AuctionHouse.ReplicateItems = function() demandes = demandes + 1 end
   cadreHV.fn(cadreHV, "AUCTION_HOUSE_SHOW")
   C_Timer.After, C_AuctionHouse.ReplicateItems = after0, rep0
-  assert(demandes == 1 and pousses == 18, "sans réponse : jamais de 2e demande, la réponse poussée toutes les 10 s pendant 3 min")
+  assert(demandes == 1 and pousses == 0, "sans réponse : jamais de 2e demande, aucune recherche pour pousser la réponse")
   assert(dits[1]:find("demandée") and dits[2] and dits[2]:find("pas de réponse"),
     "scan demandé, puis sans réponse : dit dans le chat")
   end
@@ -315,7 +315,7 @@ function M.scan(ctx)
   C_AuctionHouse.ReplicateItems, C_Timer.After, print = rep0, after0, realPrint
   end
   -- #122 : ns.scanHVEnAttente() dit si un scan est dû ou attend sa réponse ; la réponse est attendue jusqu'à
-  -- 3 min (une recherche la pousse toutes les 10 s, jamais de 2e demande), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
+  -- 3 min (nombre d'entrées sondé toutes les 2 s, jamais de 2e demande), et aucun message ne conseille de recharger (le 30/11/2026, elle est arrivée au bout de 2 min 20).
   do
   local rep0, after0, dits, minuteurs, demandes, scanned0 = C_AuctionHouse.ReplicateItems, C_Timer.After, {}, {}, 0, scanned
   local horloge = 70000
@@ -340,8 +340,8 @@ function M.scan(ctx)
   assert(demandes == 1 and ns.scanHVEnAttente() == true, "HV rouvert pendant l'attente : vrai, pas de 2e demande")
   local p0 = pousses
   horloge = 70020
-  for s = 5, 175, 10 do ecouler(s) end
-  assert(demandes == 1 and pousses == p0 + 18, "réponse poussée par des recherches, pas de 2e demande")
+  for s = 2, 178, 2 do ecouler(s) end
+  assert(demandes == 1 and pousses == p0, "nombre d'entrées sondé, ni recherche ni 2e demande")
   horloge = 70179
   assert(ns.scanHVEnAttente() == true, "2 min 59 sans réponse : toujours en attente")
   horloge = 70180
@@ -357,16 +357,21 @@ function M.scan(ctx)
   cadreHV.fn(cadreHV, "AUCTION_HOUSE_SHOW")
   ecouler(1)
   assert(demandes == 2 and ns.scanHVEnAttente() == true, "nouvelle demande en attente")
-  horloge = 72010
-  cadreHV.fn(cadreHV, "REPLICATE_ITEM_LIST_UPDATE")
-  assert(ns.scanHVEnAttente() == false, "HV lu : plus en attente")
+  -- Les entrées arrivent sans REPLICATE_ITEM_LIST_UPDATE (02/12/2026) : nombre changé puis stable 4 s, on lit.
+  local nb0 = C_AuctionHouse.GetNumReplicateItems
+  C_AuctionHouse.GetNumReplicateItems = function() return 2 end
+  horloge = 72002; ecouler(2)
+  horloge = 72004; ecouler(4)
+  assert(ns.scanHVEnAttente() == true, "nombre stable depuis 2 s : pas encore lu")
+  horloge = 72006; ecouler(6)
+  C_AuctionHouse.GetNumReplicateItems = nb0
+  assert(ns.scanHVEnAttente() == false, "HV lu sans l'événement : plus en attente")
   horloge = 72180
   local p1 = pousses
-  for s = 5, 175, 10 do ecouler(s) end ecouler(180)
+  for s = 2, 178, 2 do ecouler(s) end ecouler(180)
   assert(pousses == p1 and demandes == 2 and not dits[#dits]:find("pas de réponse", 1, true), "lu : ni recherche qui pousse ni message d'absence")
   cadreHV.fn(cadreHV, "AUCTION_HOUSE_CLOSED")
-  -- Requête de l'HV déjà en route (limitation du jeu) : pas de poussée, elle serait jetée ; la requête en route pousse aussi.
-  -- Puis /reload pendant l'attente : la demande d'avant (moins de 3 min, pas lue) est encore poussée, sans 2e demande (01/12/2026).
+  -- /reload pendant l'attente : la demande d'avant (moins de 3 min, pas lue) est encore attendue, sans 2e demande (01/12/2026).
   horloge = 80000
   AzerothCommuneMarket[MAISON].time, AzerothCommuneDB.scanDemande = os.time() - 16 * 60, os.time() - 30 -- lu au tour d avant
   minuteurs = {}
@@ -375,8 +380,8 @@ function M.scan(ctx)
   assert(demandes == 2 and ns.scanHVEnAttente() == true, "demande d'avant le reload : en attente, pas redemandée")
   local p2 = pousses
   C_AuctionHouse.IsThrottledMessageSystemReady = function() return false end
-  for s = 5, 145, 10 do ecouler(s) end
-  assert(pousses == p2, "requête déjà en route : pas de poussée")
+  for s = 2, 148, 2 do ecouler(s) end
+  assert(pousses == p2, "demande d'avant le reload : attendue sans recherche")
   C_AuctionHouse.IsThrottledMessageSystemReady = nil
   minuteurs = {}
   cadreHV.fn(cadreHV, "AUCTION_HOUSE_CLOSED")
