@@ -631,6 +631,15 @@ function M.sondesReleves(ctx)
   assert(lib.RelancerSondes()["maîtres"].etat == "pas encore vue", "fenêtre de maître : pas relancée")
   AC.evenement("TRAINER_SHOW")
   assert(lib.Sondes()["maîtres"].etat == "vert", "maîtres : verte")
+  -- Un en-tête en tête de liste (catégorie « header », sans prix) : la sonde lit le premier service.
+  GetNumTrainerServices = function() return 2 end
+  GetTrainerServiceInfo = function(i) if i == 1 then return "Forge", nil, "header" end return unpack(service) end
+  GetTrainerServiceCost = function(i) if i == 2 then return 10000 end end
+  ns.sondes["maîtres"] = nil
+  AC.evenement("TRAINER_SHOW")
+  assert(lib.Sondes()["maîtres"].etat == "vert", "un en-tête d'abord : pas rouge")
+  GetNumTrainerServices, GetTrainerServiceCost = function() return 1 end, function() return 10000 end
+  GetTrainerServiceInfo = function() return unpack(service) end
   service = { nil, "", "available" } -- plus de nom
   AC.evenement("TRAINER_SHOW")
   AC.evenement("TRAINER_UPDATE")

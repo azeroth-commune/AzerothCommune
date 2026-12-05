@@ -559,10 +559,10 @@ ns.declarerSonde("maîtres", "GetTrainerServiceInfo(i) rend un nom et une catég
   function(nom, categorie, prix) return nonVide(nom) and type(categorie) == "string" and type(prix) == "number" end)
 local function scanTrainer()
   local id, info = ns.pnj()
-  local services = {}
+  local services, sondee = {}, false
   for i = 1, GetNumTrainerServices() do
     local name, rank, category = GetTrainerServiceInfo(i)
-    if i == 1 then ns.sonder("maîtres", name, category, (GetTrainerServiceCost(i))) end
+    if not sondee and category ~= "header" then sondee = true; ns.sonder("maîtres", name, category, (GetTrainerServiceCost(i))) end
     if name and category ~= "header" then
       local skill, skillRank = GetTrainerServiceSkillReq(i)
       services[#services + 1] = {

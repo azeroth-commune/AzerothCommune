@@ -460,6 +460,17 @@ function M.scan(ctx)
   print = noop
   cadreHV.fn(cadreHV, "AUCTION_HOUSE_SHOW")
   assert(lib.Sondes()["dépôt de l'HV"].etat == "vert" and AzerothCommuneDB.deposit.rate24 == 0.2, "dépôt mesuré : verte, taux 5 / 25")
+  -- Un objet qui n'est pas une marchandise (une arme, un patron) ne rend aucun dépôt : la sonde n'est pas rouge pour autant.
+  ns.VENDOR_DB = { [2589] = { 10, 1, "1", 25 }, [2488] = { 100, 1, "1", 20, 1 } }
+  C_AuctionHouse.CalculateCommodityDeposit = function(id, _, n) if id == 2589 then return n * 5 end end
+  ns.sondes["dépôt de l'HV"] = nil
+  cadreHV.fn(cadreHV, "AUCTION_HOUSE_SHOW")
+  assert(lib.Sondes()["dépôt de l'HV"].etat == "vert", "un objet sans dépôt de marchandise : pas rouge")
+  C_AuctionHouse.CalculateCommodityDeposit = function() end
+  ns.sondes["dépôt de l'HV"] = nil
+  cadreHV.fn(cadreHV, "AUCTION_HOUSE_SHOW")
+  assert(lib.Sondes()["dépôt de l'HV"].etat == "rouge", "aucun objet ne rend de dépôt : rouge")
+  ns.VENDOR_DB, ns.sondes["dépôt de l'HV"] = { [2589] = { 10, 1, "1", 25 } }, nil
   AzerothCommuneDB.deposit = nil
   C_AuctionHouse.CalculateCommodityDeposit = function() return "5 pa" end
   dits = {}

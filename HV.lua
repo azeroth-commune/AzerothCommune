@@ -314,12 +314,14 @@ end
 -- = { rate24, min, checked }. Attention : rate24 est le taux pour 8 h (nom d'origine gardé dans la base) ; les autres durées
 -- en sont des multiples mesurés au Journal du Négoce (AzerothCommune.Depot, plus bas).
 local function learnDeposit()
-  local rates, mins, sondee = {}, {}, false
+  local rates, mins, sondee, essais = {}, {}, false, 0
   for id, d in pairs(ns.VENDOR_DB or {}) do
     local sell = d[4]
     if sell and sell > 0 then
       local many = C_AuctionHouse.CalculateCommodityDeposit(id, 2, 1000)
-      if #rates == 0 and not sondee then sondee = true; ns.sonder("dépôt de l'HV", many) end
+      essais = essais + 1
+      -- un objet qui n'est pas une marchandise (arme, patron : 88 % de VendorData) ne rend rien : la première réponse est vérifiée
+      if many ~= nil and not sondee then sondee = true; ns.sonder("dépôt de l'HV", many) end
       if many and many > 0 then
         local rate = many / (1000 * sell)
         rates[#rates + 1] = rate
@@ -329,6 +331,7 @@ local function learnDeposit()
       if #rates >= 20 then break end
     end
   end
+  if not sondee and essais > 0 then ns.sonder("dépôt de l'HV", nil) end -- aucun objet n'a rendu de montant
   if #rates == 0 then return end
   local function median(t) table.sort(t) return t[math.floor((#t + 1) / 2)] end
   AzerothCommuneDB.deposit = { rate24 = median(rates), min = #mins > 0 and median(mins) or nil, checked = ns.now() }

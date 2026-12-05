@@ -423,7 +423,7 @@ function ns.poser(question)
   local base = AzerothCommuneDB
   if not (base and ns.souscrire) then return end
   local premiere = false
-  for _, t in ipairs(TYPES_DE[question] or {}) do
+  for _, t in ipairs(TYPES_DE[question]) do -- une question sans type déclaré : erreur, pas un nil muet
     if souscrites[t] ~= base then
       souscrites[t], premiere = base, premiere or not ns.souscrit(t)
       ns.souscrire(t)
