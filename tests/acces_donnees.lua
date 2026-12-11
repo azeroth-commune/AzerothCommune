@@ -76,7 +76,8 @@ test("base des recettes : la réserve du socle chargée, chaque recette avec sa 
             if r.level_provenance == "règle" then assertTrue(r.level >= 1 and r.level <= r.yellow, "règle au-dessus du jaune : " .. tostring(r.name)) end
             if r.level_provenance == "patron" then assertTrue((r.source == "inconnue" or r.source == "patron vendu") and r.level <= 300) end
             -- un patron vendu que Fabrikao seul connaît (#80) peut n'avoir pas de prix de base dans le client, mais il a ses marchands
-            if r.pattern_price ~= nil then assertEquals("patron vendu", r.source) end
+            -- vue chez un maître de l'atelier, le patron garde son prix (#83 ; recettes de l'API Blizzard, 12/12)
+            if r.pattern_price ~= nil and r.source_provenance ~= "relevé direct" then assertEquals("patron vendu", r.source) end
             if r.source == "patron vendu" then
                 assertTrue(r.pattern_price ~= nil or r.marchands ~= nil, "patron vendu sans prix ni marchand : " .. tostring(r.name))
             end
