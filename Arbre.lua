@@ -208,10 +208,11 @@ function lib.Arbre(parent, opts)
     l:Show()
   end
   -- Courbe en S entre deux cases (une Bézier cubique à tangentes horizontales : x linéaire, y en smoothstep), le texte du
-  -- lien juste avant la case d'arrivée. Un trait tous les ~5 px de hauteur, de 8 à 40 : une grande courbe reste lisse.
+  -- lien juste avant la case d'arrivée. Un trait tous les ~2 px de chemin (largeur + hauteur), de 12 à 120 : à l'écran
+  -- (4K, zoom), chaque trait reste trop court pour se voir.
   local function courbe(x1, y1, x2, y2, col, texte, thick)
     local px, py = x1, y1
-    local n = math.max(8, math.min(40, math.ceil(math.abs(y2 - y1) / 5)))
+    local n = math.max(12, math.min(120, math.ceil((math.abs(x2 - x1) + math.abs(y2 - y1)) / 2)))
     for i = 1, n do
       local t = i / n
       local s = t * t * (3 - 2 * t)
