@@ -83,7 +83,7 @@ test("arbre : la fonction de case pour chaque case, à la taille imposée, plac�
     f:Hide()
 end)
 
-test("arbre : liens tracés en courbes (12 à 120 traits selon la longueur), un trait par relais, lien caché non tracé, texte du lien", function()
+test("arbre : liens tracés en courbes (12 à 60 traits selon la longueur), un trait par relais, lien caché non tracé, texte du lien", function()
     local f, arbre = nouvelArbre("AzerothCommuneTestArbreLiens")
     local cases, liens, bandes = donnees()
     local g = lib.PlacerArbre(cases, liens, bandes)
@@ -91,7 +91,7 @@ test("arbre : liens tracés en courbes (12 à 120 traits selon la longueur), un 
     local mini, maxi = 0, 0
     for _, e in ipairs(liens) do
         local relais = #e.path - 2
-        if not e.hidden then mini, maxi = mini + 12 * (relais + 1) + relais, maxi + 120 * (relais + 1) + relais end
+        if not e.hidden then mini, maxi = mini + 12 * (relais + 1) + relais, maxi + 60 * (relais + 1) + relais end
     end
     assertEquals(3, #liens[3].path, "A → C passe par un relais")
     local n = lignes(arbre.toile)
