@@ -199,16 +199,21 @@ function lib.Arbre(parent, opts)
     local l = traits[nTraits] or toile:CreateLine(nil, "BACKGROUND")
     traits[nTraits] = l
     l:SetThickness(thick)
-    l:SetColorTexture(col[1], col[2], col[3], 0.45)
+    -- Opaque, couleur déjà fondue à 45 % sur un fond sombre : en transparence, les bouts des traits qui se chevauchent
+    -- feraient des perles le long de la courbe.
+    -- ponytail: fond supposé sombre (0,08) ; sur un fond clair le lien paraîtrait foncé, passer par un calque SetIsFrameBuffer
+    l:SetColorTexture(col[1] * 0.45 + 0.044, col[2] * 0.45 + 0.044, col[3] * 0.45 + 0.044, 1)
     l:SetStartPoint("TOPLEFT", toile, x1, -y1)
     l:SetEndPoint("TOPLEFT", toile, x2, -y2)
     l:Show()
   end
-  -- Courbe en S entre deux cases (8 traits), le texte du lien juste avant la case d'arrivée.
+  -- Courbe en S entre deux cases (une Bézier cubique à tangentes horizontales : x linéaire, y en smoothstep), le texte du
+  -- lien juste avant la case d'arrivée. Un trait tous les ~5 px de hauteur, de 8 à 40 : une grande courbe reste lisse.
   local function courbe(x1, y1, x2, y2, col, texte, thick)
     local px, py = x1, y1
-    for i = 1, 8 do
-      local t = i / 8
+    local n = math.max(8, math.min(40, math.ceil(math.abs(y2 - y1) / 5)))
+    for i = 1, n do
+      local t = i / n
       local s = t * t * (3 - 2 * t)
       local x, y = x1 + (x2 - x1) * t, y1 + (y2 - y1) * s
       segment(px, py, x, y, col, thick)
