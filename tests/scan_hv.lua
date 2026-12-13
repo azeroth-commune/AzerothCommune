@@ -55,6 +55,8 @@ test("ScanHVEnAttente et EtatHV pendant les 3 min d'attente, sans conseil de /re
         assertEquals(0, demandes)
         h = h + 3; ecouler(1)
         assertEquals(1, demandes)
+        assertEquals(false, lib.ScannerHV(), "jamais une 2e demande en moins de 15 min")
+        assertEquals(1, demandes)
         local t0 = h
         h = t0 + 20; ecouler(5); ecouler(20); ecouler(60)
         assertEquals(1, demandes) -- jamais de 2e demande : des recherches poussent la réponse
@@ -73,7 +75,14 @@ test("ScanHVEnAttente et EtatHV pendant les 3 min d'attente, sans conseil de /re
         AzerothCommuneMarket[ns.maisonHV()] = { time = time() - 3600, items = {} }
         AzerothCommuneDB.scanDemande = time() - 3600
         FireEvent("AUCTION_HOUSE_SHOW")
+        -- ScannerHV, scan dû : la demande part tout de suite, une fois ; l'attente du calme n'en refait pas
+        local avant = demandes
+        assertEquals(true, lib.ScannerHV())
+        assertEquals(avant + 1, demandes)
+        assertEquals(false, lib.ScannerHV())
+        assertEquals("demande", lib.EtatHV().synchro)
         h = h + 4; ecouler(1)
+        assertEquals(avant + 1, demandes)
         assertEquals(true, ns.scanHVEnAttente())
         local nb = C_AuctionHouse.GetNumReplicateItems
         C_AuctionHouse.GetNumReplicateItems = function() return 0 end

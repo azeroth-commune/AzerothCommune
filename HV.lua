@@ -396,7 +396,7 @@ end
 -- Attend la réponse de la demande faite à GetTime() = depuis : le nombre d'entrées sondé toutes les 2 s jusqu'à 3 min.
 -- n0 : le nombre d'avant la demande (un scan précédent reste dans le client). ponytail: un scan neuf de même taille
 -- exacte que l'ancien n'est lu que par l'événement.
-local recu = 0 -- entrées déjà arrivées, pour le bouton
+local recu = 0 -- entrées déjà arrivées (EtatHV)
 local function attendre(depuis)
   attenteDepuis, recu = depuis, 0
   local n0 = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
@@ -434,7 +434,7 @@ end
 -- Le scan part quand l'HV est au calme : pendant que ses entrées arrivent (~20 s), le serveur laisse des recherches
 -- sans réponse (blocages du mode marchand à 15:46:22 et 15:46:39 le 02/12/2026, scan demandé à 15:46:17, lu à 15:46:40 ;
 -- pareil à 12:27 et 10:57). À l'ouverture, on attend donc 3 s sans aucune requête de l'HV (de nous ou d'un autre add-on :
--- les recherches du Négoce d'abord), au plus 60 s, puis on demande le scan. Le bouton, lui, demande tout de suite.
+-- les recherches du Négoce d'abord), au plus 60 s, puis on demande le scan. ScannerHV, lui, demande tout de suite.
 local CALME, CALME_MAX = 3, 60
 local derniereRequete -- GetTime() de la dernière requête de l'HV
 local guette = false
@@ -535,7 +535,7 @@ end
 -- Demander le scan complet maintenant (HV ouvert, plus de 15 min depuis le dernier) : vrai si la demande est partie.
 function lib.ScannerHV()
   ns.poser("EtatHV")
-  if not ahOpen or scanLeft() > 0 then return false end
+  if not ahOpen or reading or scanLeft() > 0 then return false end -- une lecture en cours (scan demandé par un autre add-on) : pas de 2e demande
   ns.safe("auction_request", requestScan)
   return true
 end
