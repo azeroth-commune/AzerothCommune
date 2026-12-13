@@ -87,7 +87,8 @@ AC.Inventaire(guid)        -- { [itemID] = { sacs, banque, courrier, equipe } } 
 AC.Metiers(guid)           -- { [métier] = { rang, max, connues = { [clé] = true } ou nil } }
 AC.QuiSaitFabriquer(clé)   -- { GUID, … }, le connecté d'abord
 AC.Cours(id)               -- { min, qty, tiers } : la ligne de ton HV (scan du socle, sinon Auctionator, TSM, AuctionDB)
-AC.EtatHV()                -- { scan, fournisseur }
+AC.EtatHV()                -- { scan, fournisseur, synchro, recu, lecture, demandeDepuis, prochain, aEcrire }
+AC.ScannerHV()             -- demande le scan complet (HV ouvert, 15 min depuis le dernier) ; vrai si parti
 AC.PrixAchat(id, qty)      -- coût, « marchand » ou « HV », partiel
 AC.Depot(id, qty, heures)  -- le dépôt d'une annonce (2, 8 ou 24 h)
 AC.Personnage(guid)        -- { guid, nom, niveau, faction } ; AC.Personnages() ; AC.MonPersonnage("Prénom")

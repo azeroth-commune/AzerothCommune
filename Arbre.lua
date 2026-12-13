@@ -198,17 +198,25 @@ function lib.Arbre(parent, opts)
     nTraits = nTraits + 1
     local l = traits[nTraits] or toile:CreateLine(nil, "BACKGROUND")
     traits[nTraits] = l
+    -- Sans calage sur la grille des pixels : un trait court n'est pas réduit à rien (morceaux de courbe manquants en jeu).
+    if l.SetSnapToPixelGrid then l:SetSnapToPixelGrid(false); l:SetTexelSnappingBias(0) end
     l:SetThickness(thick)
-    l:SetColorTexture(col[1], col[2], col[3], 0.45)
+    -- Opaque, couleur déjà fondue à 45 % sur un fond sombre : en transparence, les bouts des traits qui se chevauchent
+    -- feraient des perles le long de la courbe.
+    -- ponytail: fond supposé sombre (0,08) ; sur un fond clair le lien paraîtrait foncé, passer par un calque SetIsFrameBuffer
+    l:SetColorTexture(col[1] * 0.45 + 0.044, col[2] * 0.45 + 0.044, col[3] * 0.45 + 0.044, 1)
     l:SetStartPoint("TOPLEFT", toile, x1, -y1)
     l:SetEndPoint("TOPLEFT", toile, x2, -y2)
     l:Show()
   end
-  -- Courbe en S entre deux cases (8 traits), le texte du lien juste avant la case d'arrivée.
+  -- Courbe en S entre deux cases (une Bézier cubique à tangentes horizontales : x linéaire, y en smoothstep), le texte du
+  -- lien juste avant la case d'arrivée. Un trait tous les ~4 px de chemin (largeur + hauteur), de 12 à 60 : assez fin
+  -- pour ne pas voir les segments, assez long pour que le jeu le dessine même dézoomé.
   local function courbe(x1, y1, x2, y2, col, texte, thick)
     local px, py = x1, y1
-    for i = 1, 8 do
-      local t = i / 8
+    local n = math.max(12, math.min(60, math.ceil((math.abs(x2 - x1) + math.abs(y2 - y1)) / 4)))
+    for i = 1, n do
+      local t = i / n
       local s = t * t * (3 - 2 * t)
       local x, y = x1 + (x2 - x1) * t, y1 + (y2 - y1) * s
       segment(px, py, x, y, col, thick)

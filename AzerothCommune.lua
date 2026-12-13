@@ -24,8 +24,12 @@
 --   AC.Cours(id)               -> { min, qty, tiers = { { price, qty }, … } } : la ligne de ton HV, celle du dernier scan du
 --                                 socle (absent de ce scan : { qty = 0 }, plus en vente), à défaut celle d'un fournisseur
 --                                 (Auctionator, TSM, AuctionDB : sans paliers) ; nil quand rien ne la connaît (HV.lua).
---   AC.EtatHV()                -> { scan, fournisseur } : la date lisible du dernier scan du socle pour ton HV (nil sans), le
---                                 nom du fournisseur qui répond à sa place (nil avec un scan, ou sans fournisseur) (HV.lua).
+--   AC.EtatHV()                -> { scan, fournisseur, synchro, recu, lecture, demandeDepuis, prochain, aEcrire } : la date
+--                                 lisible du dernier scan du socle pour ton HV (nil sans), le nom du fournisseur qui répond à sa
+--                                 place (nil avec un scan, ou sans fournisseur) ; le scan complet en cours : synchro =
+--                                 « demande », « arrivee » (recu entrées), « lecture » (lecture de 0 à 1) ou nil, demandeDepuis
+--                                 (s), prochain (s avant qu'un scan puisse être demandé), aEcrire (lu, /reload pour l'écrire) (HV.lua).
+--   AC.ScannerHV()             -> vrai si la demande du scan complet est partie (HV ouvert, plus de 15 min depuis le dernier).
 --   AC.PrixAchat(id, qty)      -> coût, source (« marchand » ou « HV »), partiel : le prix d'achat (langage commun), au moins
 --                                 cher entre les marchands (payé en or, hors stock limité) et l'HV (palier par palier au dernier
 --                                 scan, le reste au dernier palier si l'HV n'en a pas assez : partiel) ; nil si ni marchand ni HV

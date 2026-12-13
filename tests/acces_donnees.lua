@@ -1,7 +1,7 @@
 -- Tests d'intégration dans wow-ui-sim (tools/sim.sh test AzerothCommune) : le socle chargé dans l'interface Forever
 -- simulée, son API publique par le global AzerothCommune (la liste exacte : l'en-tête d'AzerothCommune.lua, #129).
 -- Ni LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
-local API = { "Inventaire", "Metiers", "QuiSaitFabriquer", "Cours", "EtatHV", "PrixAchat", "Depot", "Personnage", "Personnages",
+local API = { "Inventaire", "Metiers", "QuiSaitFabriquer", "Cours", "EtatHV", "ScannerHV", "PrixAchat", "Depot", "Personnage", "Personnages",
     "MonPersonnage", "Objet", "NomObjet", "TrouverObjet", "ChercherObjets", "BaseDesRecettes", "BaseDesQuetes", "MaitresDuMetier",
     "QuandChange", "QuandAchatHV", "QuandLettreEnvoyee", "Royaume", "Faction", "Destinataire", "Conteneurs", "EstSac", "Fenetre",
     "Tableau", "Argent", "ArgentCourt", "ArgentSigne", "RechercheObjets", "RecevoirObjet", "Arbre", "PlacerArbre", "Regrouper",
@@ -76,7 +76,8 @@ test("base des recettes : la réserve du socle chargée, chaque recette avec sa 
             if r.level_provenance == "règle" then assertTrue(r.level >= 1 and r.level <= r.yellow, "règle au-dessus du jaune : " .. tostring(r.name)) end
             if r.level_provenance == "patron" then assertTrue((r.source == "inconnue" or r.source == "patron vendu") and r.level <= 300) end
             -- un patron vendu que Fabrikao seul connaît (#80) peut n'avoir pas de prix de base dans le client, mais il a ses marchands
-            if r.pattern_price ~= nil then assertEquals("patron vendu", r.source) end
+            -- vue chez un maître de l'atelier, le patron garde son prix (#83 ; recettes de l'API Blizzard, 12/12)
+            if r.pattern_price ~= nil and r.source_provenance ~= "relevé direct" then assertEquals("patron vendu", r.source) end
             if r.source == "patron vendu" then
                 assertTrue(r.pattern_price ~= nil or r.marchands ~= nil, "patron vendu sans prix ni marchand : " .. tostring(r.name))
             end

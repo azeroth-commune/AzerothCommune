@@ -228,16 +228,38 @@ end
 -- Paliers gardés : jusqu'à couvrir 60 % de ce qui est en vente (et au moins 2 000 unités), au plus 60 prix. Les 8
 -- premiers ne voyaient que la fine couche bon marché d'un marché à deux étages (le charbon : 530 unités à 4-5 pa,
 -- le gros à 13 pa, le 18/11/2026) ; le Négoce lit l'échelle entière.
-local SCAN_COOLDOWN, BATCH, TIERS = 15 * 60, 2000, 60
+local SCAN_COOLDOWN, TIERS = 15 * 60, 60
+local ceder -- plus bas : cède la main à l'image suivante pendant la lecture
 local ahOpen, reading, lastRequest, readAt, readI, readN = false, false, nil, nil, 0, 0 -- pas 0 : sous Wine, GetTime() part du lancement du jeu
 
 local house = ns.maisonHV
 -- ponytail: un HV par royaume et faction ; les HV neutres (gobelins) se mélangent à celui de la faction.
 
+-- Lecture découpée : tout le travail du scan (lecture des ~200 000 entrées, regroupement, historique) tourne dans une
+-- coroutine qui cède dès que l'image a pris BUDGET ms (2 000 entrées par image puis le regroupement d'un bloc gelaient
+-- le jeu ~330 ms, mesuré le 02/12/2026, scénario scan-mesure). Hors du jeu (pas de debugprofilestop), tout d'un trait.
+local BUDGET, debutImage = 8
+ceder = function()
+  if debutImage and coroutine.running() and debugprofilestop() - debutImage > BUDGET then coroutine.yield() end
+end
+local function decouper(nom, fn)
+  local co = coroutine.create(fn)
+  local function pas()
+    debutImage = debugprofilestop and debugprofilestop()
+    local ok, err = coroutine.resume(co)
+    debutImage = nil
+    AzerothCommuneDB.errors[nom] = (not ok) and tostring(err) or nil -- comme ns.safe, sur toute la coroutine
+    if not ok then reading = false return end
+    if coroutine.status(co) ~= "dead" then C_Timer.After(0, pas) end
+  end
+  pas()
+end
+
 -- rows : { {id, count, buyout}, … } -> { [itemID] = { min, qty, auctions, tiers = { {price, qty}, … } } }
 local function aggregate(rows)
   local by = {}
   for _, r in ipairs(rows) do
+    ceder()
     local count = (r.count and r.count > 0) and r.count or 1
     if r.id and r.buyout and r.buyout > 0 then
       local t = by[r.id] or {}
@@ -247,6 +269,7 @@ local function aggregate(rows)
   end
   local out = {}
   for id, list in pairs(by) do
+    ceder()
     table.sort(list, function(a, b) return a[1] < b[1] end)
     local total = 0
     for _, e in ipairs(list) do total = total + e[2] end
@@ -269,43 +292,42 @@ local function historiqueFourni() return not ns.champsARelever("cours de l'HV").
 
 local function readReplicate()
   local n = C_AuctionHouse.GetNumReplicateItems()
-  local rows, i = {}, 0
+  local rows = {}
   readI, readN = 0, n
-  local function step()
-    for idx = i, math.min(i + BATCH, n) - 1 do
-      local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(idx)
-      if idx == 0 then ns.sonder("scan de l'HV", count, buyout, itemID) end
-      rows[#rows + 1] = { id = itemID, count = count, buyout = buyout }
-    end
-    i = i + BATCH
-    readI, readN = math.min(i, n), n -- pour le bouton du scan
-    if i < n then return C_Timer.After(0, step) end -- 2000 entrées par frame : pas de gel
-    local items = aggregate(rows)
-    local h = house()
-    -- Historique : prix le plus bas et quantité en vente à chaque scan (les 12 derniers), pour estimer ce qui part.
-    local hist = AzerothCommuneMarket[h] and AzerothCommuneMarket[h].hist or {}
-    local stamp = time()
-    for id, it in pairs(items) do
-      local list = hist[id] or {}
-      list[#list + 1] = { stamp, it.min, it.qty }
-      while #list > 12 do table.remove(list, 1) end
-      hist[id] = list
-    end
-    for id, list in pairs(hist) do -- plus rien en vente : tout est parti (ou retiré)
-      if not items[id] and list[#list][1] ~= stamp then
-        list[#list + 1] = { stamp, nil, 0 }
-        while #list > 12 do table.remove(list, 1) end
-      end
-    end
-    AzerothCommuneMarket[h] = { scanned = ns.now(), time = stamp, auctions = n, items = items, hist = not historiqueFourni() and hist or nil }
-    -- ponytail: lot entier, un seul HV relevé en pratique ; un lot par HV si un joueur en relève plusieurs (sinon l'HV
-    -- de l'autre faction passe pour frais après un nouveau build)
-    ns.noterLot("cours de l'HV", true)
-    reading, readAt = false, GetTime()
-    print(("Azeroth Commune : hôtel des ventes lu, %d enchères. /reload pour l'écrire sur le disque."):format(n))
-    ns.signalerReleve("cours de l'HV") -- les rappels de AzerothCommune.QuandChange("Cours" ou "EtatHV")
+  for idx = 0, n - 1 do
+    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(idx)
+    if idx == 0 then ns.sonder("scan de l'HV", count, buyout, itemID) end
+    rows[idx + 1] = { id = itemID, count = count, buyout = buyout }
+    if idx % 500 == 0 then readI = idx; ceder() end
   end
-  step()
+  readI = n
+  local items = aggregate(rows)
+  rows = nil
+  local h = house()
+  -- Historique : prix le plus bas et quantité en vente à chaque scan (les 12 derniers), pour estimer ce qui part.
+  local hist = AzerothCommuneMarket[h] and AzerothCommuneMarket[h].hist or {}
+  local stamp = time()
+  for id, it in pairs(items) do
+    ceder()
+    local list = hist[id] or {}
+    list[#list + 1] = { stamp, it.min, it.qty }
+    while #list > 12 do table.remove(list, 1) end
+    hist[id] = list
+  end
+  for id, list in pairs(hist) do -- plus rien en vente : tout est parti (ou retiré)
+    ceder()
+    if not items[id] and list[#list][1] ~= stamp then
+      list[#list + 1] = { stamp, nil, 0 }
+      while #list > 12 do table.remove(list, 1) end
+    end
+  end
+  AzerothCommuneMarket[h] = { scanned = ns.now(), time = stamp, auctions = n, items = items, hist = not historiqueFourni() and hist or nil }
+  -- ponytail: lot entier, un seul HV relevé en pratique ; un lot par HV si un joueur en relève plusieurs (sinon l'HV
+  -- de l'autre faction passe pour frais après un nouveau build)
+  ns.noterLot("cours de l'HV", true)
+  reading, readAt = false, GetTime()
+  print(("Azeroth Commune : hôtel des ventes lu, %d enchères. /reload pour l'écrire sur le disque."):format(n))
+  ns.signalerReleve("cours de l'HV") -- les rappels de AzerothCommune.QuandChange("Cours" ou "EtatHV")
 end
 
 -- Dépôt d'une annonce : un taux du prix de revente au marchand, avec un minimum par annonce. HV ouvert, on le mesure avec le
@@ -337,18 +359,17 @@ local function learnDeposit()
   AzerothCommuneDB.deposit = { rate24 = median(rates), min = #mins > 0 and median(mins) or nil, checked = ns.now() }
 end
 
--- Sur Forever, la réponse de ReplicateItems ne descend qu'après une AUTRE requête de l'HV (30/11/2026 : demande à 23:52:57,
--- recherche cliquée à 23:53:20, réponse aussitôt). On ne redemande donc jamais le scan (une 2e demande en moins de 15 min
--- est ignorée et bloque) : on pousse la réponse par une recherche anodine (tissu de lin) toutes les 10 s pendant toute
--- l'attente. La réponse n'est prête côté serveur qu'au bout d'un temps variable (27 s le 01/12/2026, 2 min 20 le 30/11/2026) :
--- avec trois poussées à 5, 20 et 60 s, une réponse prête plus tard ne descendait jamais (01/12/2026, Auctionator retiré,
--- plus rien d'autre n'interrogeait l'HV). On l'attend jusqu'à 3 min, HV ouvert, sans jamais conseiller de
--- recharger (un /reload perd la réponse en route, et la demande gardée bloque la suivante 15 min).
--- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire ;
--- une 2e demande en moins de 15 min reste sans réponse et bloque les recherches de l'HV (mode marchand, 28/11/2026).
+-- Arrivée du scan (mesuré le 02/12/2026, scénario scan-mesure, et journal de CraftersJournal du 24/11) : les entrées
+-- arrivent seules, par tranches (~12 000 par seconde, 193 761 en 16 s), et REPLICATE_ITEM_LIST_UPDATE part à la fin
+-- (puis des dizaines de milliers de fois pendant que les infos d'objets chargent) ; sur Forever il peut aussi ne jamais
+-- partir (CraftersJournal). On ne dépend donc plus de lui : pendant l'attente, le nombre d'entrées est sondé toutes les
+-- 2 s (0,14 ms l'appel) ; changé depuis la demande puis stable 4 s, on lit. L'événement, s'il vient, lit aussitôt.
+-- Plus aucune recherche pour « pousser » la réponse (fausse piste du 30/11 au 01/12). Jamais de 2e demande : une
+-- demande en moins de 15 min est ignorée et bloque les recherches de l'HV (28/11/2026).
+-- Le délai compte aussi le dernier scan enregistré (heure du serveur) : après un /reload, GetTime() repart sans mémoire.
 -- La dernière demande aussi est gardée à l'heure du serveur (AzerothCommuneDB.scanDemande) : une demande restée sans
 -- réponse, puis un /reload ou une reconnexion, et la suivante partait trop tôt, sans réponse non plus (29/11/2026).
-local ATTENTE, PAS = 3 * 60, 10
+local ATTENTE, SONDE, STABLE = 3 * 60, 2, 4
 local attenteDepuis -- GetTime() de la demande en attente
 -- Secondes avant qu'un scan puisse être redemandé (0 : maintenant).
 local function scanLeft()
@@ -366,20 +387,27 @@ local function enAttente()
   return attenteDepuis and not reading and not (readAt and readAt >= attenteDepuis) and GetTime() - attenteDepuis < ATTENTE
 end
 
--- Une recherche anodine, pour faire descendre la réponse du scan en attente (voir plus haut).
-local function pousser()
-  local pret = C_AuctionHouse.IsThrottledMessageSystemReady
-  if pret and not pret() then return end -- une requête est déjà en route : elle pousse aussi, la nôtre serait jetée
-  C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(2589), {}, true)
+local function lancerLecture()
+  if reading or (readAt and GetTime() - readAt < SCAN_COOLDOWN) then return end -- une lecture par scan
+  reading = true
+  decouper("auction_read", readReplicate)
 end
 
--- Attend la réponse de la demande faite à GetTime() = depuis : une poussée toutes les 10 s jusqu'à 3 min, puis le dire.
+-- Attend la réponse de la demande faite à GetTime() = depuis : le nombre d'entrées sondé toutes les 2 s jusqu'à 3 min.
+-- n0 : le nombre d'avant la demande (un scan précédent reste dans le client). ponytail: un scan neuf de même taille
+-- exacte que l'ancien n'est lu que par l'événement.
+local recu = 0 -- entrées déjà arrivées (EtatHV)
 local function attendre(depuis)
-  attenteDepuis = depuis
+  attenteDepuis, recu = depuis, 0
+  local n0 = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
+  local vu, stableDepuis = n0, nil
   local reste = ATTENTE - (GetTime() - depuis)
-  for s = 5, reste - 1, PAS do
+  for s = SONDE, reste - 1, SONDE do -- des minuteurs posés d'avance : rien ne tourne une fois lu ou l'HV fermé
     C_Timer.After(s, function()
-      if attenteDepuis == depuis and enAttente() and ahOpen then ns.safe("auction_push", pousser) end
+      if attenteDepuis ~= depuis or not enAttente() or not ahOpen then return end
+      local n = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0 -- absent du simulateur
+      if n ~= vu then vu, stableDepuis = n, (n ~= n0 and n > 0) and GetTime() or nil; recu = n ~= n0 and n or 0
+      elseif stableDepuis and GetTime() - stableDepuis >= STABLE then ns.safe("auction_read", lancerLecture) end
     end)
   end
   C_Timer.After(reste, function()
@@ -390,7 +418,7 @@ end
 
 local function requestScan()
   if scanLeft() > 0 then
-    -- Une demande d'avant un /reload, pas encore lue et de moins de 3 min : on continue de la pousser.
+    -- Une demande d'avant un /reload, pas encore lue et de moins de 3 min : on continue de l'attendre.
     local d, m = AzerothCommuneDB.scanDemande, AzerothCommuneMarket[house()]
     if not enAttente() and d and time() - d < ATTENTE and not (m and m.time and m.time >= d) then
       attendre(GetTime() - (time() - d))
@@ -403,6 +431,28 @@ local function requestScan()
   attendre(lastRequest)
 end
 
+-- Le scan part quand l'HV est au calme : pendant que ses entrées arrivent (~20 s), le serveur laisse des recherches
+-- sans réponse (blocages du mode marchand à 15:46:22 et 15:46:39 le 02/12/2026, scan demandé à 15:46:17, lu à 15:46:40 ;
+-- pareil à 12:27 et 10:57). À l'ouverture, on attend donc 3 s sans aucune requête de l'HV (de nous ou d'un autre add-on :
+-- les recherches du Négoce d'abord), au plus 60 s, puis on demande le scan. ScannerHV, lui, demande tout de suite.
+local CALME, CALME_MAX = 3, 60
+local derniereRequete -- GetTime() de la dernière requête de l'HV
+local guette = false
+local function guetterRequetes()
+  if guette then return end
+  guette = true
+  for _, n in ipairs({ "SendSearchQuery", "SendSellSearchQuery", "SearchForItemKeys", "SendBrowseQuery", "QueryOwnedAuctions" }) do
+    if C_AuctionHouse[n] then hooksecurefunc(C_AuctionHouse, n, function() derniereRequete = GetTime() end) end
+  end
+end
+local function demanderAuCalme(depuis)
+  if not ahOpen then return end
+  if not derniereRequete or GetTime() - derniereRequete >= CALME or GetTime() - depuis >= CALME_MAX then
+    return ns.safe("auction_request", requestScan)
+  end
+  C_Timer.After(1, function() demanderAuCalme(depuis) end)
+end
+
 -- Un scan complet de l'HV est-il dû ou en route ? Vrai HV ouvert quand le scan est dû (sa demande part dans la seconde qui
 -- suit l'ouverture), ou qu'une demande attend sa réponse (moins de 3 min) ou se lit ; faux une fois lu, HV fermé, ou au-delà
 -- de 3 min sans réponse. Privé depuis que le Négoce ne retient plus ses recherches (Negoce#80, retour en arrière) : check.lua.
@@ -411,49 +461,20 @@ function ns.scanHVEnAttente()
   return reading or enAttente() or scanLeft() == 0
 end
 
--- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
--- Bouton du scan sur l'HV, comme celui d'AuctionDB, son état dessus : 1/2 la demande (secondes d'attente du serveur),
--- 2/2 la lecture (en %), puis Recharger pour écrire le scan sur le disque (le décompte des 15 min à côté), Scanner l'HV
--- quand un nouveau scan est permis.
-local scanBtn
-local function majScanBtn()
-  local left = scanLeft()
-  local attend = enAttente() -- toute l'attente, jusqu'à 3 min
-  local decompte = ("%d:%02d"):format(math.floor(left / 60), left % 60)
-  local action
-  if reading then scanBtn:SetText(("2/2 Lecture %d %%"):format(readN > 0 and math.floor(readI * 100 / readN) or 0))
-  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - attenteDepuis))
-  elseif left == 0 then scanBtn:SetText("Scanner l'HV"); action = "scan"
-  elseif readAt then scanBtn:SetText("Recharger · " .. decompte); action = "reload" -- lu, pas encore écrit
-  else scanBtn:SetText("Scan dans " .. decompte) end
-  scanBtn.action = action
-  scanBtn:SetEnabled(action ~= nil)
+-- L'état du scan complet, lu par EtatHV (plus bas) : plus de bouton sur l'HV depuis le 13/12/2026, le Négoce l'affiche en
+-- tête de sa fenêtre, avec un voile pendant la synchro. synchro : « demande » (le serveur n'a encore rien envoyé), « arrivee »
+-- (les entrées arrivent : recu), « lecture » (rangement : lecture de 0 à 1), nil hors synchro ou HV fermé ; demandeDepuis :
+-- secondes depuis la demande ; prochain : secondes avant qu'un scan puisse être demandé (0 : maintenant) ; aEcrire : un scan
+-- lu dans cette session, que seul un /reload (ou la déconnexion) écrit sur le disque.
+local function etatScan()
+  local attend = enAttente()
+  return {
+    synchro = ahOpen and (reading and "lecture" or attend and (recu > 0 and "arrivee" or "demande")) or nil,
+    recu = recu, lecture = readN > 0 and readI / readN or 0,
+    demandeDepuis = attend and math.floor(GetTime() - attenteDepuis) or nil,
+    prochain = scanLeft(), aEcrire = readAt ~= nil,
+  }
 end
-local function scanButton()
-  if scanBtn or not AuctionHouseFrame then return end
-  scanBtn = CreateFrame("Button", "AzerothCommuneScanHV", AuctionHouseFrame, "UIPanelButtonTemplate")
-  scanBtn:SetSize(160, 22)
-  scanBtn:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, -2) -- à droite des onglets, place libre
-  scanBtn:SetScript("OnClick", function(b)
-    if b.action == "reload" then return ReloadUI() end
-    ns.safe("auction_request", requestScan) majScanBtn()
-  end)
-  scanBtn:SetScript("OnEnter", function(b)
-    GameTooltip:SetOwner(b, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:SetText("Scan complet de l'hôtel des ventes")
-    GameTooltip:AddLine("Un toutes les 15 min, demandé seul à l'ouverture de l'HV. Les cours d'Azeroth Commune et du Négoce en viennent.", 1, 1, 1, true)
-    if b.action == "reload" then GameTooltip:AddLine("Scan lu : recharger l'interface l'écrit sur le disque (le chrono est celui du prochain scan).", 0.4, 1, 0.4, true) end
-    GameTooltip:Show()
-  end)
-  scanBtn:SetScript("OnLeave", GameTooltip_Hide)
-  local acc = 1
-  scanBtn:SetScript("OnUpdate", function(_, dt) -- chaque seconde, chaque image pendant la lecture
-    acc = acc + dt
-    if reading or acc >= 1 then acc = 0; majScanBtn() end
-  end)
-  majScanBtn()
-end
-ns.scanButton = scanButton
 
 -- Sondes du relevé (#131) : la première ligne de chaque scan (l'index 0) porte ce que lit readReplicate ; la première mesure du
 -- dépôt est un nombre. HV ouvert : pas de relevé sans contexte, RelancerSondes les saute.
@@ -466,16 +487,14 @@ ns.declarerSonde("dépôt de l'HV", "C_AuctionHouse.CalculateCommodityDeposit(ob
 ns.ecouter({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE" }, function(event)
   if event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
-    ns.safe("auction_button", scanButton)
-    C_Timer.After(1, function() if ahOpen then ns.safe("auction_request", requestScan) end end) -- l'HV prêt avant la demande
+    ns.safe("auction_guet", guetterRequetes)
+    local ouvert = GetTime()
+    C_Timer.After(1, function() demanderAuCalme(ouvert) end) -- l'HV prêt avant la demande, puis au calme
     C_Timer.After(2, function() ns.safe("auction_deposit", learnDeposit) end)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     ahOpen = false
   elseif event == "REPLICATE_ITEM_LIST_UPDATE" and ahOpen and not reading then
-    -- une lecture par scan : les milliers d'événements suivants (infos d'objets qui chargent) sont ignorés
-    if readAt and GetTime() - readAt < SCAN_COOLDOWN then return end
-    reading = true
-    ns.safe("auction_read", readReplicate)
+    lancerLecture() -- une lecture par scan : les dizaines de milliers d'événements suivants sont ignorés
   end
 end, { AUCTION_HOUSE_SHOW = HV, REPLICATE_ITEM_LIST_UPDATE = HV })
 
@@ -508,7 +527,17 @@ end
 function lib.EtatHV()
   ns.poser("EtatHV")
   local lot = hv().lotHV
-  return { scan = lot and lot.scan and lot.scan.scanned, fournisseur = lot and lot.fournisseur }
+  local e = etatScan()
+  e.scan, e.fournisseur = lot and lot.scan and lot.scan.scanned, lot and lot.fournisseur
+  return e
+end
+
+-- Demander le scan complet maintenant (HV ouvert, plus de 15 min depuis le dernier) : vrai si la demande est partie.
+function lib.ScannerHV()
+  ns.poser("EtatHV")
+  if not ahOpen or reading or scanLeft() > 0 then return false end -- une lecture en cours (scan demandé par un autre add-on) : pas de 2e demande
+  ns.safe("auction_request", requestScan)
+  return true
 end
 
 -- Prix d'achat (langage commun de l'atelier) : ce que coûtent qty objets, au moins cher entre les marchands (ns.prixMarchands :
