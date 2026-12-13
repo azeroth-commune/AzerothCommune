@@ -461,50 +461,20 @@ function ns.scanHVEnAttente()
   return reading or enAttente() or scanLeft() == 0
 end
 
--- Bouton du scan sur l'HV, comme celui d'AuctionDB : l'attente des 15 min dessus, clic = demander le scan quand il est prêt.
--- Bouton du scan sur l'HV, comme celui d'AuctionDB, son état dessus : 1/2 la demande (secondes d'attente du serveur),
--- 2/2 la lecture (en %), puis Recharger pour écrire le scan sur le disque (le décompte des 15 min à côté), Scanner l'HV
--- quand un nouveau scan est permis.
-local scanBtn
-local function majScanBtn()
-  local left = scanLeft()
-  local attend = enAttente() -- toute l'attente, jusqu'à 3 min
-  local decompte = ("%d:%02d"):format(math.floor(left / 60), left % 60)
-  local action
-  if reading then scanBtn:SetText(("2/2 Lecture %d %%"):format(readN > 0 and math.floor(readI * 100 / readN) or 0))
-  elseif attend and recu > 0 then scanBtn:SetText(("1/2 Arrivée %d"):format(recu))
-  elseif attend then scanBtn:SetText(("1/2 Demande… %d s"):format(GetTime() - attenteDepuis))
-  elseif left == 0 then scanBtn:SetText("Scanner l'HV"); action = "scan"
-  elseif readAt then scanBtn:SetText("Recharger · " .. decompte); action = "reload" -- lu, pas encore écrit
-  else scanBtn:SetText("Scan dans " .. decompte) end
-  scanBtn.action = action
-  scanBtn:SetEnabled(action ~= nil)
+-- L'état du scan complet, lu par EtatHV (plus bas) : plus de bouton sur l'HV depuis le 13/12/2026, le Négoce l'affiche en
+-- tête de sa fenêtre, avec un voile pendant la synchro. synchro : « demande » (le serveur n'a encore rien envoyé), « arrivee »
+-- (les entrées arrivent : recu), « lecture » (rangement : lecture de 0 à 1), nil hors synchro ou HV fermé ; demandeDepuis :
+-- secondes depuis la demande ; prochain : secondes avant qu'un scan puisse être demandé (0 : maintenant) ; aEcrire : un scan
+-- lu dans cette session, que seul un /reload (ou la déconnexion) écrit sur le disque.
+local function etatScan()
+  local attend = enAttente()
+  return {
+    synchro = ahOpen and (reading and "lecture" or attend and (recu > 0 and "arrivee" or "demande")) or nil,
+    recu = recu, lecture = readN > 0 and readI / readN or 0,
+    demandeDepuis = attend and math.floor(GetTime() - attenteDepuis) or nil,
+    prochain = scanLeft(), aEcrire = readAt ~= nil,
+  }
 end
-local function scanButton()
-  if scanBtn or not AuctionHouseFrame then return end
-  scanBtn = CreateFrame("Button", "AzerothCommuneScanHV", AuctionHouseFrame, "UIPanelButtonTemplate")
-  scanBtn:SetSize(160, 22)
-  scanBtn:SetPoint("TOPRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, -2) -- à droite des onglets, place libre
-  scanBtn:SetScript("OnClick", function(b)
-    if b.action == "reload" then return ReloadUI() end
-    ns.safe("auction_request", requestScan) majScanBtn()
-  end)
-  scanBtn:SetScript("OnEnter", function(b)
-    GameTooltip:SetOwner(b, "ANCHOR_BOTTOMLEFT")
-    GameTooltip:SetText("Scan complet de l'hôtel des ventes")
-    GameTooltip:AddLine("Un toutes les 15 min, demandé seul à l'ouverture de l'HV. Les cours d'Azeroth Commune et du Négoce en viennent.", 1, 1, 1, true)
-    if b.action == "reload" then GameTooltip:AddLine("Scan lu : recharger l'interface l'écrit sur le disque (le chrono est celui du prochain scan).", 0.4, 1, 0.4, true) end
-    GameTooltip:Show()
-  end)
-  scanBtn:SetScript("OnLeave", GameTooltip_Hide)
-  local acc = 1
-  scanBtn:SetScript("OnUpdate", function(_, dt) -- chaque seconde, chaque image pendant la lecture
-    acc = acc + dt
-    if reading or acc >= 1 then acc = 0; majScanBtn() end
-  end)
-  majScanBtn()
-end
-ns.scanButton = scanButton
 
 -- Sondes du relevé (#131) : la première ligne de chaque scan (l'index 0) porte ce que lit readReplicate ; la première mesure du
 -- dépôt est un nombre. HV ouvert : pas de relevé sans contexte, RelancerSondes les saute.
@@ -517,7 +487,6 @@ ns.declarerSonde("dépôt de l'HV", "C_AuctionHouse.CalculateCommodityDeposit(ob
 ns.ecouter({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE" }, function(event)
   if event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
-    ns.safe("auction_button", scanButton)
     ns.safe("auction_guet", guetterRequetes)
     local ouvert = GetTime()
     C_Timer.After(1, function() demanderAuCalme(ouvert) end) -- l'HV prêt avant la demande, puis au calme
@@ -558,7 +527,17 @@ end
 function lib.EtatHV()
   ns.poser("EtatHV")
   local lot = hv().lotHV
-  return { scan = lot and lot.scan and lot.scan.scanned, fournisseur = lot and lot.fournisseur }
+  local e = etatScan()
+  e.scan, e.fournisseur = lot and lot.scan and lot.scan.scanned, lot and lot.fournisseur
+  return e
+end
+
+-- Demander le scan complet maintenant (HV ouvert, plus de 15 min depuis le dernier) : vrai si la demande est partie.
+function lib.ScannerHV()
+  ns.poser("EtatHV")
+  if not ahOpen or scanLeft() > 0 then return false end
+  ns.safe("auction_request", requestScan)
+  return true
 end
 
 -- Prix d'achat (langage commun de l'atelier) : ce que coûtent qty objets, au moins cher entre les marchands (ns.prixMarchands :

@@ -1,7 +1,7 @@
 -- Tests d'intégration dans wow-ui-sim (tools/sim.sh test AzerothCommune) : le socle chargé dans l'interface Forever
 -- simulée, son API publique par le global AzerothCommune (la liste exacte : l'en-tête d'AzerothCommune.lua, #129).
 -- Ni LibStub("LibCommune-1.0") ni GameDataAPI (ADR 0002).
-local API = { "Inventaire", "Metiers", "QuiSaitFabriquer", "Cours", "EtatHV", "PrixAchat", "Depot", "Personnage", "Personnages",
+local API = { "Inventaire", "Metiers", "QuiSaitFabriquer", "Cours", "EtatHV", "ScannerHV", "PrixAchat", "Depot", "Personnage", "Personnages",
     "MonPersonnage", "Objet", "NomObjet", "TrouverObjet", "ChercherObjets", "BaseDesRecettes", "BaseDesQuetes", "MaitresDuMetier",
     "QuandChange", "QuandAchatHV", "QuandLettreEnvoyee", "Royaume", "Faction", "Destinataire", "Conteneurs", "EstSac", "Fenetre",
     "Tableau", "Argent", "ArgentCourt", "ArgentSigne", "RechercheObjets", "RecevoirObjet", "Arbre", "PlacerArbre", "Regrouper",
