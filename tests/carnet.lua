@@ -117,6 +117,26 @@ test("case, champ : ceux du jeu (coche, saisie, Échap quitte le champ)", functi
     f:Hide()
 end)
 
+test("champ : un lien collé est mis à l'encre, son objet et son curseur gardés ; le bord suit le focus malgré un SetScript", function()
+    local f = fenetre()
+    local e = lib.Champ(f)
+    e:SetSize(200, 20)
+    e:SetPoint("CENTER")
+    local perdu
+    e:SetScript("OnEditFocusLost", function() perdu = true end)
+    e:SetScript("OnTextChanged", function() end)
+    e:SetText("5x |cffffffff|Hitem:2840::|h[Barre de cuivre]|h|r")
+    e:GetScript("OnTextChanged")(e, true)
+    assertTrue(e:GetText():find("ffffff", 1, true) == nil and e:GetText():find("^5x .*|Hitem:2840::|h%[Barre de cuivre%]|h|r$") ~= nil, (e:GetText():gsub("|", "¦")))
+    local bord
+    for _, r in ipairs({ e:GetRegions() }) do if r:GetObjectType() == "Texture" and tostring(r:GetTexture()):find("bord9", 1, true) then bord = r end end
+    e:GetScript("OnEditFocusGained")(e)
+    assertTrue(pareil("prune", bord:GetVertexColor()), "prune pendant la saisie")
+    e:GetScript("OnEditFocusLost")(e)
+    assertTrue(perdu and pareil("taupe", bord:GetVertexColor()), "taupe ensuite, et le script de l'appelant joué")
+    f:Hide()
+end)
+
 test("choix : le menu du jeu, l'entrée choisie écrite dessus et ses gestes intacts", function()
     local f, valeur = fenetre(), "a"
     local d = lib.Choix(f)
@@ -161,12 +181,14 @@ test("menu ouvert : une carte du carnet ; un menu du jeu ouvert ensuite garde se
     assertNotNil(vus.Renommer, "l'entrée est là")
     assertTrue(pareil("encre", vus.Renommer.fontString:GetTextColor()), "écrite à l'encre")
     assertTrue(tostring(vus.Rond.leftTexture1:GetTexture()):find("rond-bord", 1, true) ~= nil, "le rond du carnet")
+    assertEquals("BLEND", vus.Renommer.highlight:GetBlendMode(), "l'entrée sous la souris se voit sur du papier")
     menu:Close()
     f.menuMixin = nil
     menu, vus = ouvrir(MenuUtil.CreateContextMenu)
     assertNotNil(vus.Renommer)
     assertFalse(pareil("encre", vus.Renommer.fontString:GetTextColor()), "la couleur du jeu revient")
     assertTrue(tostring(vus.Rond.leftTexture1:GetTexture()):find("rond-bord", 1, true) == nil, "le rond du jeu revient")
+    assertEquals("ADD", vus.Renommer.highlight:GetBlendMode(), "sa surbrillance aussi")
     menu:Close()
     f:Hide()
 end)
@@ -178,6 +200,7 @@ test("onglets : des intercalaires sous la fenêtre, l'ouvert seul en papier ; en
     assertEquals(2, #f.Tabs)
     assertEquals("Achats", f.Tabs[2]:GetText())
     assertTrue(f.Tabs[1]:GetTop() <= f:GetBottom() + 1, "sous la fenêtre")
+    for _, o in ipairs(f.Tabs) do assertTrue(o:GetWidth() >= o:GetTextWidth() + 20, "le mot tient") end
     assertTrue(f.Tabs[1].LeftActive:IsShown() and not f.Tabs[2].LeftActive:IsShown())
     f.Tabs[2]:Click()
     assertEquals(2, ouvert)

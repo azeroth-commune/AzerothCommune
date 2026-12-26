@@ -271,7 +271,7 @@ function lib.Tableau(parent, cols, opts)
       if c.align == "RIGHT" then b.arrow:SetPoint("RIGHT", b.text, "RIGHT", -(b.text:GetStringWidth() + 3), 0)
       else b.arrow:SetPoint("LEFT", b.text, "LEFT", b.text:GetStringWidth() + 3, 0) end
       b.arrow:Hide()
-      b:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
+      b:SetHighlightTexture("Interface\\Buttons\\WHITE8x8", "BLEND")
       b:GetHighlightTexture():SetVertexColor(lib.Couleur("rose", 0.3))
       b:SetScript("OnClick", function()
         if t.sort.key == c.key then t.sort.desc = not t.sort.desc else t.sort = { key = c.key, desc = not c.asc } end

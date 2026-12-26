@@ -74,8 +74,10 @@ local function codeNomme(nom) -- |cnIQ2: (qualité d'un objet), |cnNORMAL_FONT_C
   if type(c) ~= "table" or not c.r then return "|cff" .. NUANCIER.encre end
   return code(("%02x%02x%02x"):format(c.r * 255 + 0.5, c.g * 255 + 0.5, c.b * 255 + 0.5))
 end
+-- Une valeur secrète du jeu (les PV d'un ennemi…) s'affiche telle quelle, sans jamais être lue ni comparée.
+local function secrete(s) return issecretvalue ~= nil and issecretvalue(s) end
 local function surPapier(s)
-  if type(s) ~= "string" or (issecretvalue and issecretvalue(s)) or not s:find("|c", 1, true) then return s end
+  if secrete(s) or type(s) ~= "string" or not s:find("|c", 1, true) then return s end
   return (s:gsub("|c%x%x(%x%x%x%x%x%x)", code):gsub("|cn([^:|]+):", codeNomme))
 end
 ns.surPapier = surPapier
@@ -106,11 +108,15 @@ police("CarnetBoutonInactif", "Excalifont.ttf", 13, "efface")
 -- Les textes d'un widget écrits à l'encre : SetText et SetFormattedText traduisent les codes couleur ; GetText rend le texte
 -- donné, avec ses couleurs d'origine (une bulle du jeu, sombre, peut le reprendre).
 local function encrer(w)
-  local ecrire, lire = w.SetText, w.GetText
-  function w:SetText(s)
-    local encre = surPapier(s)
-    self.donne = encre ~= s and s or nil
-    return ecrire(self, encre)
+  local lire = w.GetText
+  for _, methode in ipairs({ "SetText", "SetTextToFit" }) do
+    local ecrire = w[methode]
+    w[methode] = ecrire and function(self, s)
+      local encre = surPapier(s)
+      self.donne = nil
+      if not secrete(s) and encre ~= s then self.donne = s end
+      return ecrire(self, encre)
+    end
   end
   function w:SetFormattedText(f, ...) return self:SetText(f:format(...)) end
   function w:GetText() return self.donne or lire(self) end
@@ -244,6 +250,17 @@ function ns.habillerFenetre(f, titre)
   f.CloseButton:SetScript("OnClick", function() f:Hide() end)
 end
 
+-- Nos réactions à un script d'un widget (sa taille, son focus) : SetScript effacerait les crochets du jeu, elles se remettent
+-- donc après celui de l'appelant.
+local function reagir(w, script, fn)
+  w:HookScript(script, fn)
+  local poser = w.SetScript
+  function w:SetScript(quoi, ...)
+    poser(self, quoi, ...)
+    if quoi == script then self:HookScript(script, fn) end
+  end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Une carte : le fond clair sur lequel on pose un contenu (liste, fiche, case d'un arbre). opts : { genre = "Button", nom,
 -- gabarit, coins = 14 (grande carte ; 9 sinon) }. c:Lisere("olive") : le trait coloré de gauche, qui porte l'état (nil : sans).
@@ -292,7 +309,7 @@ local function pilule(t, fichier, hauteur) trancher(t, fichier, 32, 0, hauteur /
 -- Rappelle ajuster(hauteur) quand la hauteur de w change (sa largeur, elle, ne demande rien) ; rend ce rappel, forcé.
 local function suivreHauteur(w, ajuster)
   local faite
-  w:HookScript("OnSizeChanged", function(_, _, h) if h ~= faite then faite = h; ajuster(h) end end)
+  reagir(w, "OnSizeChanged", function(_, _, h) if h ~= faite then faite = h; ajuster(h) end end)
   return function() faite = w:GetHeight(); ajuster(faite) end
 end
 function lib.Bouton(parent, nom, gabarit)
@@ -413,8 +430,17 @@ function lib.Champ(parent, nom)
   local function autour(t) t:ClearAllPoints(); t:SetPoint("TOPLEFT", -8, 0); t:SetPoint("BOTTOMRIGHT", 0, 0); return t end
   autour(forme(e, "fond9", 18, "carte", "BACKGROUND", -7))
   local bord = autour(forme(e, "bord9", 18, "taupe", "BACKGROUND", -6))
-  e:HookScript("OnEditFocusGained", function() bord:SetVertexColor(lib.Couleur("prune")) end)
-  e:HookScript("OnEditFocusLost", function() bord:SetVertexColor(lib.Couleur("taupe")) end)
+  reagir(e, "OnEditFocusGained", function() bord:SetVertexColor(lib.Couleur("prune")) end)
+  reagir(e, "OnEditFocusLost", function() bord:SetVertexColor(lib.Couleur("taupe")) end)
+  -- Un lien d'objet (Maj+clic, une liste reçue) arrive dans sa couleur du jeu, blanche ou pâle : mis à l'encre aussitôt.
+  reagir(e, "OnTextChanged", function(self)
+    local s = self:GetText()
+    local encre = surPapier(s)
+    if encre == s then return end
+    local place = self:GetCursorPosition()
+    self:SetText(encre)
+    self:SetCursorPosition(#surPapier(s:sub(1, place)))
+  end)
   return e
 end
 
@@ -451,6 +477,8 @@ local function encrerEntrees(description)
           cadre.leftTexture2:SetPoint("CENTER", cadre.leftTexture1, "CENTER", rond and 0 or 1, rond and 0 or 1)
         end
       end
+      local h = cadre.highlight -- celle du jeu ajoute de la lumière : invisible sur du papier
+      if h then h:SetBlendMode("BLEND"); h:SetColorTexture(lib.Couleur("rose", 0.45)) end
       local t = cadre.fontString
       if t then
         t:SetFontObject("CarnetTexte")
@@ -490,6 +518,7 @@ function lib.Choix(parent, nom)
   end
   local preparer = d.SetupMenu
   function d:SetupMenu(remplir) return preparer(self, peupler(remplir)) end
+  d:RegisterCallback(DropdownButtonMixin.Event.OnMenuClose, d.OnButtonStateChanged, d) -- le jeu ne le dit pas de lui-même
   d:OnButtonStateChanged()
   return d
 end
@@ -506,6 +535,7 @@ end
 -- Dans f.Tabs (nommés <f>Tab<i> si f a un nom) ; PanelTemplates_SetTab(f, i) montre l'onglet ouvert, comme pour ceux du jeu,
 -- dont ils ont les textures (Left, Middle, Right : fermé ; LeftActive… : ouvert).
 local TEINTES = { "rose", "sable", "sauge", "ciel", "lilas" }
+local function ajusterOnglet(o) o:SetWidth(math.max(44, o:GetTextWidth() + 26)) end
 local function onglet(parent, nom, i, pilules)
   local o = encrer(CreateFrame("Button", nom, parent))
   o:SetSize(60, 24)
@@ -544,7 +574,7 @@ local function onglet(parent, nom, i, pilules)
   o:SetHighlightFontObject("CarnetBouton")
   o.SetDisabledFontObject = function() end -- (l'onglet ouvert est désactivé ; PanelTemplates_SelectTab lui rendrait la police du jeu)
   o.selectedTextY, o.deselectedTextY = pilules and 0 or -1, pilules and 0 or 1
-  o:SetScript("OnShow", function(self) self:SetWidth(math.max(44, self:GetTextWidth() + 26)) end)
+  o:SetScript("OnShow", ajusterOnglet) -- (une police pas encore chargée à la création)
   return o
 end
 function lib.Onglets(f, noms, ouvrir, place)
@@ -553,6 +583,7 @@ function lib.Onglets(f, noms, ouvrir, place)
     local o = onglet(f, f:GetName() and f:GetName() .. "Tab" .. i, i, place ~= nil)
     o:SetID(i)
     o:SetText(texte)
+    ajusterOnglet(o)
     o:SetScript("OnClick", function() ouvrir(i) end)
     f.Tabs[i] = o
   end

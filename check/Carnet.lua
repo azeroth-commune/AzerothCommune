@@ -16,6 +16,16 @@ return {
     -- Un texte reçu est échappé (« | » doublé, SECURITE.md de Handshake) : il le reste, aucun code n'y naît.
     assert(not ns.surPapier("||cff00ff00OK||r"):gsub("||", ""):find("|", 1, true), "un code échappé reste échappé")
     assert(ns.surPapier(nil) == nil and ns.surPapier(12) == 12 and ns.surPapier("sans code") == "sans code", "le reste passe tel quel")
+    -- Une valeur secrète du jeu passe telle quelle : jamais lue, ni comparée (le jeu lèverait une erreur).
+    local secret, vu = {}, nil
+    local vrai = issecretvalue
+    issecretvalue = function(v) return v == secret end
+    local t = lib.Texte({ CreateFontString = function() return { SetText = function(_, s) vu = s end, GetText = function() return vu end } end })
+    t:SetText("|cffffffffavant|r")
+    assert(t:GetText() == "|cffffffffavant|r" and vu ~= t:GetText(), "le texte d'origine rendu, l'encre affichée")
+    t:SetText(secret)
+    assert(vu == secret and t:GetText() == secret, "la valeur secrète affichée, l'ancien texte oublié")
+    issecretvalue = vrai
     -- Chaque encre de texte se lit sur le papier et sur une carte (contraste 4,5).
     local function lum(nom)
       local s, k = 0, { 0.2126, 0.7152, 0.0722 }
