@@ -232,7 +232,8 @@ end
 -- claire, le papier pointillé visible entre elles, défilement.
 --   cols : { key, title, w, get = function(ligne) → valeur de tri, fmt = function(valeur, ligne) → texte,
 --            align = "LEFT"/"RIGHT", asc = true (premier clic croissant), icon = function(ligne) → texture,
---            button = function(ligne) → libellé, click = function(ligne), tip = "aide de l'en-tête",
+--            button = function(ligne) → libellé (nil : pas de bouton), et false s'il n'y a rien à faire (grisé),
+--            click = function(ligne), tip = "aide de l'en-tête",
 --            extensible = true (une colonne au plus : elle prend la largeur libre, et s'élargit avec la fenêtre) }
 --   opts : { name, sort = clé par défaut, desc, store, top, bottom, rowH, tooltip = function(ligne, GameTooltip),
 --            onClick = function(ligne, bouton) }
@@ -388,8 +389,9 @@ function lib.Tableau(parent, cols, opts)
         r.bg:SetColorTexture(lib.Couleur("carte", i % 2 == 0 and 0 or 0.9))
         for k, c in ipairs(cols) do
           if c.button then
-            local label = c.button(item)
+            local label, possible = c.button(item)
             r.cells[k]:SetShown(label ~= nil)
+            r.cells[k]:SetEnabled(possible ~= false)
             if label then r.cells[k]:SetText(label) end
           else
             local v = c.get and c.get(item)
