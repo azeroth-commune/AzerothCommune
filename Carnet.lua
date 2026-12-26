@@ -76,11 +76,15 @@ local function codeNomme(nom) -- |cnIQ2: (qualité d'un objet), |cnNORMAL_FONT_C
 end
 -- Une valeur secrète du jeu (les PV d'un ennemi…) s'affiche telle quelle, sans jamais être lue ni comparée.
 local function secrete(s) return issecretvalue ~= nil and issecretvalue(s) end
-local function surPapier(s)
+-- Passe les codes couleur d'un texte par ces remplacements (fonction ou texte) ; un « | » échappé (« || ») n'en ouvre aucun.
+local function recolorer(s, couleur, nommee, fin)
   if secrete(s) or type(s) ~= "string" or not s:find("|c", 1, true) then return s end
-  return (s:gsub("|c%x%x(%x%x%x%x%x%x)", code):gsub("|cn([^:|]+):", codeNomme))
+  s = s:gsub("||", "\1"):gsub("|c%x%x(%x%x%x%x%x%x)", couleur):gsub("|cn([^:|]+):", nommee):gsub("|r", fin)
+  return (s:gsub("\1", "||"))
 end
-ns.surPapier = surPapier
+local function surPapier(s) return recolorer(s, code, codeNomme, "|r") end
+lib.SurPapier = surPapier
+local function sansCouleur(s) return recolorer(s, "", "", "") end
 
 ---------------------------------------------------------------------------------------------------
 -- Polices : Excalifont (titres, étiquettes, boutons ; une seule graisse), Gelasio (texte ; en italique, les mentions). Ce sont
@@ -106,13 +110,14 @@ police("CarnetBoutonActif", "Excalifont.ttf", 13, "creme")
 police("CarnetBoutonInactif", "Excalifont.ttf", 13, "efface")
 
 -- Les textes d'un widget écrits à l'encre : SetText et SetFormattedText traduisent les codes couleur ; GetText rend le texte
--- donné, avec ses couleurs d'origine (une bulle du jeu, sombre, peut le reprendre).
+-- donné, avec ses couleurs d'origine (une bulle du jeu, sombre, peut le reprendre). w.plein (un bouton prune) : tout en crème,
+-- une encre du papier ne s'y lirait pas.
 local function encrer(w)
   local lire = w.GetText
   for _, methode in ipairs({ "SetText", "SetTextToFit" }) do
     local ecrire = w[methode]
     w[methode] = ecrire and function(self, s)
-      local encre = surPapier(s)
+      local encre = (self.plein and sansCouleur or surPapier)(s)
       self.donne = nil
       if not secrete(s) and encre ~= s then self.donne = s end
       return ecrire(self, encre)
@@ -327,12 +332,16 @@ function lib.Bouton(parent, nom, gabarit)
   textures.HighlightTexture:SetBlendMode("BLEND")
   local ajuster = suivreHauteur(b, function(h) for methode, t in pairs(textures) do pilule(t, fichiers[methode], h) end end)
   local function plein(oui, grise)
+    if b.plein == oui and b.pleinGrise == grise then return end
+    b.plein, b.pleinGrise = oui, grise
     fichiers.NormalTexture, fichiers.DisabledTexture = oui and "bouton-actif" or "bouton", grise and "bouton-actif" or "bouton-inactif"
     textures.HighlightTexture:SetVertexColor(lib.Couleur("rose", oui and 0.12 or 0.28))
     b:SetNormalFontObject(oui and "CarnetBoutonActif" or "CarnetBouton")
     b:SetHighlightFontObject(oui and "CarnetBoutonActif" or "CarnetBouton")
     b:SetDisabledFontObject(grise and "CarnetBoutonActif" or "CarnetBoutonInactif")
     ajuster()
+    local texte = b:GetText()
+    if texte then b:SetText(texte) end -- ses couleurs : à l'encre, ou aucune
   end
   function b:Actif(oui) self.actif = oui and true or false; plein(self.actif, self.actif) end
   function b:Principal() plein(true, false) end

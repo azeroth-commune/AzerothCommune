@@ -1,9 +1,9 @@
 -- Le carnet (Carnet.lua) : les encres. Lancé par check.lua (lancerModule).
 return {
   encres = function(ctx)
-    local lib, ns = ctx.lib, ctx.ns
+    local lib = ctx.lib
     local function hex(nom) return ("%02x%02x%02x"):format(unpack((function(r, g, b) return { r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5 } end)(lib.Couleur(nom)))) end
-    local function encre(code) return ns.surPapier("|cff" .. code .. "x|r"):match("^|cff(%x%x%x%x%x%x)x|r$") end
+    local function encre(code) return lib.SurPapier("|cff" .. code .. "x|r"):match("^|cff(%x%x%x%x%x%x)x|r$") end
     -- Les couleurs de nos textes, chacune dans l'encre de sa teinte ; celles qui se lisent déjà ne bougent pas.
     for code, nom in pairs({ ffffff = "encre", ["999999"] = "taupe", ["59cc73"] = "olive", ["40ff40"] = "olive", ["1eff00"] = "olive",
       e64d4d = "brique", ff4040 = "brique", ffd100 = "ambre", e6994d = "ambre", ff9933 = "ambre", ["4dccd9"] = "ardoise", a98fff = "mauve" }) do
@@ -11,11 +11,13 @@ return {
     end
     assert(encre("0070dd") == "0070dd" and encre("a335ee") == "a335ee", "le bleu et le violet des objets se lisent sur le papier")
     ITEM_QUALITY_COLORS = { [2] = { r = 0.12, g = 1, b = 0 } }
-    assert(ns.surPapier("2 × |cnIQ2:|Hitem:1|h[Cape]|h|r") == "2 × |cff" .. hex("olive") .. "|Hitem:1|h[Cape]|h|r", "la qualité d'un objet")
+    assert(lib.SurPapier("2 × |cnIQ2:|Hitem:1|h[Cape]|h|r") == "2 × |cff" .. hex("olive") .. "|Hitem:1|h[Cape]|h|r", "la qualité d'un objet")
     ITEM_QUALITY_COLORS = nil
     -- Un texte reçu est échappé (« | » doublé, SECURITE.md de Handshake) : il le reste, aucun code n'y naît.
-    assert(not ns.surPapier("||cff00ff00OK||r"):gsub("||", ""):find("|", 1, true), "un code échappé reste échappé")
-    assert(ns.surPapier(nil) == nil and ns.surPapier(12) == 12 and ns.surPapier("sans code") == "sans code", "le reste passe tel quel")
+    assert(not lib.SurPapier("||cff00ff00OK||r"):gsub("||", ""):find("|", 1, true), "un code échappé reste échappé")
+    assert(lib.SurPapier("||cff00ff00OK||r") == "||cff00ff00OK||r", "et tel quel")
+    assert(lib.SurPapier("|||cffffffffa|r") == "|||cff" .. hex("encre") .. "a|r", "un « | » écrit, puis un vrai code")
+    assert(lib.SurPapier(nil) == nil and lib.SurPapier(12) == 12 and lib.SurPapier("sans code") == "sans code", "le reste passe tel quel")
     -- Une valeur secrète du jeu passe telle quelle : jamais lue, ni comparée (le jeu lèverait une erreur).
     local secret, vu = {}, nil
     local vrai = issecretvalue

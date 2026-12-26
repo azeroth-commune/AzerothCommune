@@ -47,6 +47,22 @@ test("bouton : clic, grisé, choix en cours (Actif), libellé", function()
     f:Hide()
 end)
 
+test("bouton prune : un nom d'objet y perd sa couleur (l'encre du papier ne s'y lirait pas), pas son lien ; blanc, il la reprend", function()
+    local f = fenetre()
+    local b = lib.Bouton(f)
+    local nom = "|cffffffff|Hitem:2840::|hBarre de cuivre|h|r ×4"
+    local function affiche() return getmetatable(b).__index.GetText(b) end
+    b:SetText(nom)
+    b:Principal()
+    assertEquals("|Hitem:2840::|hBarre de cuivre|h ×4", affiche(), "tout en crème")
+    assertEquals(nom, b:GetText(), "le texte donné est gardé")
+    b:SetText(nom .. " !")
+    assertTrue(affiche():find("|c", 1, true) == nil, "réécrit prune")
+    b:Actif(false)
+    assertTrue(affiche():find("^|cff%x%x%x%x%x%x|Hitem") ~= nil and affiche():find("ffffff", 1, true) == nil, "blanc : à l'encre")
+    f:Hide()
+end)
+
 test("bouton sécurisé : le gabarit du jeu garde ses attributs", function()
     local f = fenetre()
     local b = lib.Bouton(f, "AzerothCommuneTestCarnetSecurise", "SecureActionButtonTemplate")

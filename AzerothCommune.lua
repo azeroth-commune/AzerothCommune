@@ -89,7 +89,8 @@
 --   AC.Carte(parent, { genre, nom, gabarit, coins }) : c:Lisere(couleur), c:Choisie(oui), c:Fond(couleur), c:Bord(couleur) ;
 --     AC.Pastille(parent, genre, nom) : p:SetText(mot), p:Teinte(couleur) ; AC.Icone(cadre, côté, couche) ;
 --     AC.Signe(cadre, signe, côté, couleur, couche) ; AC.Hachures(cadre, couche) : la part d'une barre qu'il faut encore.
---   AC.Couleur(nom, alpha) -> r, g, b, a : une couleur du nuancier ; AC.Encre(r, g, b) : l'encre d'une couleur du jeu.
+--   AC.Couleur(nom, alpha) -> r, g, b, a : une couleur du nuancier ; AC.Encre(r, g, b) : l'encre d'une couleur du jeu ;
+--     AC.SurPapier(texte) : un texte, ses codes couleur mis à l'encre (pour un widget du jeu ; ceux du carnet le font seuls).
 -- Regroupement (Regroupement.lua) : AC.Regrouper{ … }, AC.regroupes (les add-ons regroupés, lecture seule), AC.Exports().
 -- Capture et export (Capture.lua) : AC.Capturer, AC.BoutonCapture, AC.Exporter ; AC.PagesExport et AC.GrilleExport (lus aussi
 -- hors du jeu par tools/crop_captures.py de l'atelier). AC.captureDansLesFenetres : posé par un add-on (Diagnostic), un bouton

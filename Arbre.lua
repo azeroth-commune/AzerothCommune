@@ -276,7 +276,7 @@ function lib.Arbre(parent, opts)
         if not b then
           b = lib.Carte(toile, { coins = 14 })
           b:SetFrameLevel(toile:GetFrameLevel() + 1)
-          b.title = lib.Texte(b, "CarnetEtiquette")
+          b.title = lib.Texte(b, "CarnetPetit")
           b.title:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 4, 2)
           self.rectangles[nRect] = b
         end
