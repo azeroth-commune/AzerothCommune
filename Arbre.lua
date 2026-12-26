@@ -5,7 +5,7 @@
 local lib = AzerothCommune
 
 -- Tailles par défaut, en unités du dessin : celles de l'arbre de Composants.
-local DIMS = { largeur = 190, hauteur = 42, ecart = 8, relais = 10, entreBandes = 28, marge = 10, haut = 36 }
+local DIMS = { largeur = 190, hauteur = 42, ecart = 8, relais = 10, entreBandes = 34, marge = 10, haut = 36 }
 
 ---------------------------------------------------------------------------------------------------
 -- Hauteurs. Chaque case (ou relais) vise le milieu de ses voisins, sans chevauchement (de gauche à droite, puis retour).
@@ -201,10 +201,11 @@ function lib.Arbre(parent, opts)
     -- Sans calage sur la grille des pixels : un trait court n'est pas réduit à rien (morceaux de courbe manquants en jeu).
     if l.SetSnapToPixelGrid then l:SetSnapToPixelGrid(false); l:SetTexelSnappingBias(0) end
     l:SetThickness(thick)
-    -- Opaque, couleur déjà fondue à 45 % sur un fond sombre : en transparence, les bouts des traits qui se chevauchent
-    -- feraient des perles le long de la courbe.
-    -- ponytail: fond supposé sombre (0,08) ; sur un fond clair le lien paraîtrait foncé, passer par un calque SetIsFrameBuffer
-    l:SetColorTexture(col[1] * 0.45 + 0.044, col[2] * 0.45 + 0.044, col[3] * 0.45 + 0.044, 1)
+    -- Opaque, couleur déjà fondue au papier : en transparence, les bouts des traits qui se chevauchent feraient des perles le
+    -- long de la courbe.
+    local r, v, b = lib.Encre(col[1], col[2], col[3])
+    local pr, pv, pb = lib.Couleur("papier")
+    l:SetColorTexture(r * 0.6 + pr * 0.4, v * 0.6 + pv * 0.4, b * 0.6 + pb * 0.4, 1)
     l:SetStartPoint("TOPLEFT", toile, x1, -y1)
     l:SetEndPoint("TOPLEFT", toile, x2, -y2)
     l:Show()
@@ -224,7 +225,7 @@ function lib.Arbre(parent, opts)
     end
     if not texte then return end -- tronçon avant un relais : le texte n'est écrit qu'à l'arrivée
     nTextes = nTextes + 1
-    local f = textes[nTextes] or toile:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    local f = textes[nTextes] or lib.Texte(toile, "CarnetMentionPetite", "ARTWORK")
     textes[nTextes] = f
     f:ClearAllPoints()
     f:SetPoint("RIGHT", toile, "TOPLEFT", x2 - 3, -y2 + 6)
@@ -273,21 +274,21 @@ function lib.Arbre(parent, opts)
         nRect = nRect + 1
         local b = self.rectangles[nRect]
         if not b then
-          b = CreateFrame("Frame", nil, toile, "BackdropTemplate")
+          b = lib.Carte(toile, { coins = 14 })
           b:SetFrameLevel(toile:GetFrameLevel() + 1)
-          b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-          b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+          b.title = lib.Texte(b, "CarnetPetit")
           b.title:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 4, 2)
           self.rectangles[nRect] = b
         end
         local k = band.color or { 1, 0.82, 0 }
         b.band, b.color = band, band.color
-        b:SetBackdropColor(k[1], k[2], k[3], band.color and 0.06 or 0)
-        b:SetBackdropBorderColor(k[1], k[2], k[3], band.color and 0.7 or 0)
+        local r, v, bl = lib.Encre(k[1], k[2], k[3])
+        b:Fond(r, v, bl, band.color and 0.07 or 0)
+        b:Bord(r, v, bl, band.color and 0.6 or 0)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", toile, "TOPLEFT", left - 6, -(top + d.haut) + 6)
         b:SetSize(right - left + 12, bottom - top + 12)
-        b.title:SetTextColor(k[1], k[2], k[3])
+        b.title:SetTextColor(r, v, bl)
         b.title:SetText(band.title or "")
         b:Show()
       end

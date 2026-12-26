@@ -67,6 +67,9 @@ if not JEU then
     t[nom] = function(...) local r = { avant(...) }; fn(...); return unpack(r) end
   end)
   defaut("C_Item", {}); defaut("Enum", {}); defaut("C_Container", {})
+  -- Le carnet (Carnet.lua) crée ses polices et son style de menu au chargement ; ses éléments, à l'ouverture d'une fenêtre.
+  defaut("CreateFontFamily", function() return { SetTextColor = noop } end)
+  defaut("CreateFromMixins", function() return {} end)
   C_Item.GetItemInfo, C_Item.RequestLoadItemDataByID = C_Item.GetItemInfo or noop, C_Item.RequestLoadItemDataByID or noop
   C_Item.GetItemIconByID = C_Item.GetItemIconByID or noop
   Enum.BagIndex = Enum.BagIndex or { Backpack = 0 }

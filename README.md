@@ -24,6 +24,9 @@ dans une [issue](https://github.com/azeroth-commune/AzerothCommune/issues) ou un
 
 **Soutenir** : ça te plaît ? Tu peux m'offrir un café sur [Ko-fi](https://ko-fi.com/virgile86017). ☕
 
+**Polices** : [Excalifont](https://plus.excalidraw.com/excalifont) (Excalidraw) et
+[Gelasio](https://github.com/SorkinType/Gelasio) (The Gelasio Project Authors), sous licence OFL 1.1 (textes dans `media/`).
+
 **Licence** : GPL-3.0 ou ultérieure (voir [`LICENSE`](LICENSE)). La liste des marchands vient de
 [Fabrikao](https://github.com/LechuckThePirate/Fabrikao) (GPL-3.0, LechuckThePirate) pour les patrons des recettes, et de
 [QuestieDB](https://github.com/Questie/QuestieDB) (GPL-3.0) pour les autres objets ; la base des quêtes, de QuestieDB (lu en direct quand il est installé, sinon sa réserve) ; le stock limité, de
@@ -52,6 +55,7 @@ les réglages fusionnés et le bouton de minicarte commun. Issu de la fusion de 
 | Fichier | Rôle |
 |---|---|
 | `AzerothCommune.lua` | le noyau : crée le global, et son en-tête est la liste exacte de l'interface ; sondes, identité (GUID, nom, royaume, faction), provenance et lot mixte, déclaration des types (`ns.declarerType`), souscription implicite des questions, cache d'une image, `QuandChange` |
+| `Carnet.lua` | le look de nos fenêtres (papier pointillé, encre prune, titres à la main) : couleurs, polices, et les éléments à poser dans une fenêtre (bouton, case, champ, menu, onglets, carte, pastille…) ; textures et polices dans `media/`, faites par `tools/carnet_textures.py` et `tools/carnet_polices.py` de l'atelier |
 | `Interface.lua` | fenêtres, tableaux triables, montants, barre de recherche d'objets |
 | `Capture.lua` | capture d'une fenêtre, export d'une table en grilles de couleurs |
 | `Regroupement.lua` | bouton de minicarte commun, entrée des options (la page du socle et une sous-page par add-on), exports |
@@ -72,6 +76,24 @@ les réglages fusionnés et le bouton de minicarte commun. Issu de la fusion de 
 | `QuetesQuestieDB.lua` | la base des quêtes en direct depuis QuestieDB quand il est installé (dépendance facultative, `## OptionalDeps: QuestieDB`) et accepte le contrat 4 : son API publique, mise à la forme de la réserve pour la faction du perso connecté |
 | `QuetesReserve.lua` | la réserve de la base des quêtes, privée au socle : la sortie de `QuetesQuestieDB.lua` sur QuestieDB (GPL-3.0), une fois par faction, au simulateur (`tools/reserve_quetes.sh` de l'atelier, régénérée à chaque publication), commitée ; un texte par faction (Alliance, Horde : les siennes et celles des deux factions), compilé seulement quand la réserve est retenue |
 | `RecettesReserve.lua` | la réserve de la base des recettes, privée au socle : générée par `tools/build_recipe_data_client.py` de l'atelier depuis les tables du client Forever et ses correctifs en cache, commitée (le socle est sous GPL-3.0) ; sans elle, la base des recettes rend les seules recettes vues |
+
+## Le carnet
+
+Une fenêtre du socle est une feuille de carnet ; on y pose les éléments du socle, pas les gabarits du jeu (dorés et blancs,
+illisibles sur du papier). Chacun est un vrai widget du jeu : `SetPoint`, `SetText`, `SetScript`… comme d'habitude.
+
+```lua
+local f = AC.Fenetre("MonAddonFrame", "Mon add-on", 400, 300)
+local t = AC.Texte(f, "CarnetPetit")            -- les couleurs prévues pour le fond sombre du jeu (|cff…, liens d'objets)
+t:SetText("|cff59cc73Prêt|r · " .. AC.NomObjet(2840)) -- sont traduites en encres ; GetText rend le texte d'origine
+local b = AC.Bouton(f); b:SetText("Lancer"); b:Principal()   -- b:Actif(true) : le choix en cours
+local c = AC.Carte(f, { genre = "Button" }); c:Lisere("olive"); c:Choisie(true)
+AC.Onglets(f, { "Route", "Achats" }, function(i) PanelTemplates_SetTab(f, i) end)
+```
+
+Une couleur garde son sens partout : olive = vas-y, ambre = attends, brique = alerte, ardoise = information, prune = le choix
+en cours ou ce qui t'attend, taupe = secondaire. Dans une barre, plein = c'est là, hachuré (`AC.Hachures`) = il le faut
+encore. La liste complète : l'en-tête d'`AzerothCommune.lua`.
 
 ## Les questions
 
