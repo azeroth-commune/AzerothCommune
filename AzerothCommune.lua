@@ -77,6 +77,19 @@
 -- Interface (Interface.lua, Arbre.lua) : AC.Fenetre, AC.Tableau, AC.Argent, AC.ArgentCourt, AC.ArgentSigne,
 -- AC.RechercheObjets(parent, qty, onPick, w), AC.RecevoirObjet(cadre, onObjet) (#60), AC.Arbre(parent, opts),
 -- AC.PlacerArbre(cases, liens, bandes, dims) (#108).
+-- Le carnet (Carnet.lua), le look de nos fenêtres : dans une fenêtre du socle, ces éléments à la place des gabarits du jeu,
+-- dont ils gardent les méthodes. Un texte y garde les couleurs prévues pour le fond sombre du jeu : elles sont traduites en
+-- encres lisibles à l'écriture, et GetText rend le texte d'origine.
+--   AC.Texte(parent, police, couche, nom) ; polices (objets globaux du jeu) : CarnetTitre, CarnetSousTitre, CarnetEtiquette,
+--     CarnetTexte, CarnetPetit (sans police), CarnetMention, CarnetMentionPetite, CarnetBouton, CarnetBoutonActif,
+--     CarnetBoutonInactif ; AC.Titre(parent, texte, police) : souligné de rose ; AC.Surligner(texte, couleur) : au feutre.
+--   AC.Bouton(parent, nom, gabarit) : b:Actif(oui), b:Principal() ; AC.BoutonSigne(parent, signe, côté, nom) ;
+--     AC.Case(parent, nom) ; AC.Champ(parent, nom) ; AC.Choix(parent, nom) : un menu déroulant ;
+--     AC.MenuContextuel(propriétaire, remplir) ; AC.Onglets(fenêtre, noms, ouvrir, place) ; AC.Defilement(parent, nom).
+--   AC.Carte(parent, { genre, nom, gabarit, coins }) : c:Lisere(couleur), c:Choisie(oui), c:Fond(couleur), c:Bord(couleur) ;
+--     AC.Pastille(parent, genre, nom) : p:SetText(mot), p:Teinte(couleur) ; AC.Icone(cadre, côté, couche) ;
+--     AC.Signe(cadre, signe, côté, couleur, couche) ; AC.Hachures(cadre, couche) : la part d'une barre qu'il faut encore.
+--   AC.Couleur(nom, alpha) -> r, g, b, a : une couleur du nuancier ; AC.Encre(r, g, b) : l'encre d'une couleur du jeu.
 -- Regroupement (Regroupement.lua) : AC.Regrouper{ … }, AC.regroupes (les add-ons regroupés, lecture seule), AC.Exports().
 -- Capture et export (Capture.lua) : AC.Capturer, AC.BoutonCapture, AC.Exporter ; AC.PagesExport et AC.GrilleExport (lus aussi
 -- hors du jeu par tools/crop_captures.py de l'atelier). AC.captureDansLesFenetres : posé par un add-on (Diagnostic), un bouton

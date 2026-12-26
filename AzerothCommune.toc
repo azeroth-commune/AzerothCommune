@@ -9,6 +9,7 @@
 ## X-License: GPL-3.0-or-later
 ## OptionalDeps: QuestieDB
 AzerothCommune.lua
+Carnet.lua
 Interface.lua
 Arbre.lua
 Capture.lua

@@ -78,12 +78,8 @@ end
 
 -- Petit bouton « capture » en haut à droite d'une fenêtre (à gauche de sa croix, s'il y en a une).
 function lib.BoutonCapture(frame, label, x, y)
-  local b = CreateFrame("Button", nil, frame)
-  b:SetSize(16, 16)
+  local b = lib.BoutonSigne(frame, "loupe")
   b:SetPoint("TOPRIGHT", x or -30, y or -8)
-  b:SetNormalTexture("Interface\\Icons\\INV_Misc_Spyglass_03")
-  b:GetNormalTexture():SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
   b:SetScript("OnClick", function() lib.Capturer(frame, label) end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")

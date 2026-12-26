@@ -55,7 +55,7 @@ local interdits = appelsInterdits("AzerothCommune", { "LibStub", "GameDataAPI", 
   "costCommand", "openCraftWindow", "SLASH_GAMEDATA", "GameDataDB", "GameDataItems", "GameDataMarket",
   "Handshake", "Negoce", "BeAGoodPal", "GameContext", "Compagnie" })
 assert(#interdits == 0, "dans le socle : " .. table.concat(interdits, ", "))
-assert(#fichiersCharges("AzerothCommune") == 21, "les fichiers des deux, dans une seule TOC (les modules, #131, et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
+assert(#fichiersCharges("AzerothCommune") == 22, "les fichiers des deux, dans une seule TOC (le carnet, les modules, #131, et la réserve des recettes, #48, le catalogue des objets, #52, la réserve des quêtes, #43, l'état de combat, #98, le retour des joueurs, l'Arbre, #108, QuestieDB en direct, #111, les achats de l'HV, #116, les lettres envoyées, #119, les questions, #128)")
 local nos = {}
 for _, dossier in ipairs(arg or {}) do
   for _, x in ipairs(appelsInterdits(dossier, { 'LibStub("LibCommune-1.0"', "GameDataAPI" })) do nos[#nos + 1] = x end
@@ -262,7 +262,7 @@ do
     { from = E, to = F }, { from = F, to = C } }
   local g = lib.PlacerArbre(cases, liens, { { key = "x", title = "X" }, { key = "y", title = "Y" } })
   local d = g.dims
-  assert(d.hauteur == 42 and d.relais == 10 and d.entreBandes == 28, "tailles par défaut : celles de l'arbre de Composants")
+  assert(d.hauteur == 42 and d.relais == 10 and d.entreBandes == 34, "tailles par défaut : celles de l'arbre de Composants")
   assert(A.col == 0 and E.col == 0 and B.col == 1 and F.col == 1 and C.col == 2 and D.col == 2 and g.cols == 3, "étages")
   for _, e in ipairs(liens) do assert(e.to.col > e.from.col, "une case à droite de ses parents : " .. e.from.key .. e.to.key) end
   -- A → C passe par un relais à l'étage 1, dans la bande de A, qu'aucune case de l'étage ne recouvre.
@@ -1085,6 +1085,7 @@ do (function()
   assert(AzerothCommuneDB.souscriptions.inventaires == vieille, "au plus une fois par session et par type")
   dire("souscription implicite, relevé aussitôt")
 
+  lancerModule("Carnet", "encres", Q)
   lancerModule("Personnage", "questions", Q)
   lancerModule("Personnage", "sondesReleves", Q)
 

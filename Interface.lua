@@ -7,8 +7,8 @@ local _, ns = ...
 local lib = AzerothCommune
 
 ---------------------------------------------------------------------------------------------------
--- Une fenêtre au look du jeu (ButtonFrameTemplate sans portrait : son titre, sa croix), déplaçable, fermée par Échap,
--- avec poignée de redimensionnement et bouton capture. f.title est le titre du gabarit.
+-- Une fenêtre au look du carnet (Carnet.lua : une feuille, son titre f.title, sa croix f.CloseButton), déplaçable, fermée par
+-- Échap, avec poignée de redimensionnement et bouton capture.
 -- La taille de création est la taille de départ et le minimum ; une largeur fixée ensuite par l'add-on
 -- (f:SetWidth(largeur du tableau + 50)) relève le minimum, et à la création (fenêtre pas encore montrée) la largeur
 -- retenue, si elle est plus grande, l'emporte. Une hauteur fixée par l'add-on (d'après son contenu) est prise telle quelle.
@@ -17,7 +17,7 @@ local lib = AzerothCommune
 -- lu ni retenu cette fois.
 -- opts (facultatif) : { redimensionnable = false (pas de poignée, taille gérée par l'add-on, seule la place est retenue,
 -- si le joueur l'a déplacée), place = { "TOPRIGHT", Minimap, "TOPLEFT", -12, -20 } (tant que rien n'est retenu ; le
--- centre sinon), cadre = false (un affichage informatif, pas une fenêtre : cadre nu, sans gabarit, titre, croix, poignée
+-- centre sinon), cadre = false (un affichage informatif, pas une fenêtre : cadre nu, sans feuille, titre, croix, poignée
 -- ni Échap ; seule la place est retenue, comme redimensionnable = false ; l'add-on dessine son en-tête et le désigne par
 -- f:DeplacePar(entete)) }. Une fenêtre qui se place elle-même après coup (ClearAllPoints, SetPoint) garde sa place.
 -- f:DeplacePar(enfant) : glisser cet enfant déplace f et retient sa place (une ligne du contenu, l'en-tête d'un cadre nu).
@@ -26,14 +26,8 @@ function lib.Fenetre(name, title, w, h, opts)
   opts = opts or {}
   local nu = opts.cadre == false
   local redim = not nu and opts.redimensionnable ~= false
-  local f = CreateFrame("Frame", name, UIParent, not nu and "ButtonFrameTemplate" or nil)
-  if not nu then
-    ButtonFrameTemplate_HidePortrait(f)
-    ButtonFrameTemplate_HideAttic(f)
-    ButtonFrameTemplate_HideButtonBar(f)
-    f:SetTitle(title)
-    f.title = f:GetTitleText()
-  end
+  local f = CreateFrame("Frame", name, UIParent)
+  if not nu then ns.habillerFenetre(f, title) end
   local g = AzerothCommuneDB and AzerothCommuneDB.fenetres and AzerothCommuneDB.fenetres[name]
   -- La taille choisie par le joueur (à la poignée), jamais plus grande que l'écran ; ne sert qu'à la création.
   local voulue = redim and g and g.w and g.h and { math.min(g.w, UIParent:GetWidth()), math.min(g.h, UIParent:GetHeight()) }
@@ -72,7 +66,9 @@ function lib.Fenetre(name, title, w, h, opts)
     f:SetResizable(true)
     f:SetResizeBounds(minW, minH)
     local poignee = CreateFrame("Button", nil, f, "PanelResizeButtonTemplate")
-    poignee:SetPoint("BOTTOMRIGHT", -4, 4)
+    poignee:SetPoint("BOTTOMRIGHT", -5, 5)
+    poignee:SetSize(12, 12)
+    ns.signer(poignee, "poignee")
     poignee:Init(f, minW, minH)
     f.ResizeButton = poignee
     poignee.resizeStoppedCallback = function()
@@ -91,8 +87,8 @@ function lib.Fenetre(name, title, w, h, opts)
     end)
   end
   if not nu then table.insert(UISpecialFrames, name) end -- Échap ferme la fenêtre
-  if not nu and lib.captureDansLesFenetres and lib.BoutonCapture then -- dans la barre de titre, au niveau de la croix (sinon sous le cadre)
-    lib.BoutonCapture(f, title, -28, -3):SetFrameLevel(f.CloseButton:GetFrameLevel())
+  if not nu and lib.captureDansLesFenetres and lib.BoutonCapture then -- à gauche de la croix, à son niveau
+    lib.BoutonCapture(f, title, -32, -10):SetFrameLevel(f.CloseButton:GetFrameLevel())
   end
   f:Hide()
   return f
@@ -138,12 +134,13 @@ end
 -- Maj+clic n'est pas pris : dans le jeu, il sépare une pile ou colle le lien dans la discussion.
 function lib.RechercheObjets(parent, qty, onPick, w)
   w = w or 280
-  local name = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+  local name = lib.Champ(parent)
   name:SetSize(w, 22)
   name:SetAutoFocus(false)
   name.recherche = true
-  local drop = CreateFrame("Frame", nil, parent, "TooltipBackdropTemplate") -- le fond des bulles d'aide du jeu
-  drop:SetPoint("TOPLEFT", name, "BOTTOMLEFT", -6, -2)
+  local drop = lib.Carte(parent)
+  drop:Choisie(true)
+  drop:SetPoint("TOPLEFT", name, "BOTTOMLEFT", -8, -3)
   drop:SetSize(w + 40, 10)
   drop:SetFrameStrata("DIALOG")
   drop:Hide()
@@ -164,12 +161,10 @@ function lib.RechercheObjets(parent, qty, onPick, w)
     b:SetPoint("TOPLEFT", 2, -4 - (i - 1) * 20)
     b.hl = b:CreateTexture(nil, "BACKGROUND")
     b.hl:SetAllPoints()
-    b.hl:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") -- la surbrillance des listes du jeu
-    b.hl:SetBlendMode("ADD")
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(16, 16)
-    b.icon:SetPoint("LEFT", 4, 0)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.hl:SetColorTexture(lib.Couleur("rose", 0.45))
+    b.icon = lib.Icone(b, 16)
+    b.icon:SetPoint("LEFT", 6, 0)
+    b.text = lib.Texte(b)
     b.text:SetPoint("LEFT", 24, 0)
     b.text:SetPoint("RIGHT", -4, 0)
     b.text:SetJustifyH("LEFT")
@@ -233,8 +228,8 @@ function ns.trierLignes(list, cols, sort)
 end
 
 -- Un vrai tableau : en-têtes cliquables (clic = trier sur cette colonne, re-clic = sens inverse), tri gardé dans
--- opts.store[opts.name] (une table des SavedVariables de l'add-on ; sans store, le tri dure la session), lignes
--- alternées, défilement.
+-- opts.store[opts.name] (une table des SavedVariables de l'add-on ; sans store, le tri dure la session), une ligne sur deux
+-- claire, le papier pointillé visible entre elles, défilement.
 --   cols : { key, title, w, get = function(ligne) → valeur de tri, fmt = function(valeur, ligne) → texte,
 --            align = "LEFT"/"RIGHT", asc = true (premier clic croissant), icon = function(ligne) → texture,
 --            button = function(ligne) → libellé, click = function(ligne), tip = "aide de l'en-tête",
@@ -256,9 +251,9 @@ function lib.Tableau(parent, cols, opts)
     for _, c in ipairs(cols) do
       if c.head then
         local on = t.sort.key == c.key
-        c.head.text:SetTextColor(on and 1 or 0.85, on and 0.82 or 0.78, on and 0.2 or 0.6)
+        c.head.text:SetTextColor(lib.Couleur(on and "encre" or "taupe"))
         c.head.arrow:SetShown(on)
-        if t.sort.desc then c.head.arrow:SetTexCoord(0, 0.5625, 0, 1) else c.head.arrow:SetTexCoord(0, 0.5625, 1, 0) end
+        if t.sort.desc then c.head.arrow:SetTexCoord(0, 1, 0, 1) else c.head.arrow:SetTexCoord(0, 1, 1, 0) end
       end
     end
   end
@@ -266,20 +261,17 @@ function lib.Tableau(parent, cols, opts)
     if c.get then
       local b = CreateFrame("Button", nil, header)
       b:SetHeight(18)
-      b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      b.text = lib.Texte(b, "CarnetEtiquette")
       b.text:SetAllPoints()
       b.text:SetJustifyH(c.align or "LEFT")
       b.text:SetWordWrap(false)
       b.text:SetText(c.title)
-      -- La flèche du tri : la texture des colonnes du jeu (les ▲▼ ne sont pas dans toutes les polices).
-      b.arrow = b:CreateTexture(nil, "OVERLAY")
-      b.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
-      b.arrow:SetSize(9, 8)
+      b.arrow = lib.Signe(b, "fleche", 10, "encre", "OVERLAY")
       if c.align == "RIGHT" then b.arrow:SetPoint("RIGHT", b.text, "RIGHT", -(b.text:GetStringWidth() + 3), 0)
       else b.arrow:SetPoint("LEFT", b.text, "LEFT", b.text:GetStringWidth() + 3, 0) end
       b.arrow:Hide()
       b:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
-      b:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
+      b:GetHighlightTexture():SetVertexColor(lib.Couleur("rose", 0.3))
       b:SetScript("OnClick", function()
         if t.sort.key == c.key then t.sort.desc = not t.sort.desc else t.sort = { key = c.key, desc = not c.asc } end
         store[opts.name] = t.sort
@@ -297,11 +289,10 @@ function lib.Tableau(parent, cols, opts)
       c.head = b
     end
   end
-  local line = header:CreateTexture(nil, "ARTWORK")
-  line:SetColorTexture(1, 1, 1, 0.15)
-  line:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -1)
-  line:SetHeight(1)
-  local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+  local line = lib.Signe(header, "souligne", 1, "rose")
+  line:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 2)
+  line:SetHeight(5)
+  local scroll = lib.Defilement(parent)
   scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
   scroll:SetPoint("BOTTOMRIGHT", -32, opts.bottom or 30)
   local content = CreateFrame("Frame", nil, scroll)
@@ -350,20 +341,19 @@ function lib.Tableau(parent, cols, opts)
     r.bg:SetAllPoints()
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
-    r.hl:SetColorTexture(1, 1, 1, 0.08)
+    r.hl:SetColorTexture(lib.Couleur("rose", 0.3))
     r.cells = {}
     for k, c in ipairs(cols) do
       if c.button then
-        local b = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+        local b = lib.Bouton(r)
         b:SetHeight(rowH - 2)
         b:SetScript("OnClick", function() c.click(r.item) end)
         r.cells[k] = b
       else
         if c.icon then
-          r["icon" .. k] = r:CreateTexture(nil, "ARTWORK")
-          r["icon" .. k]:SetSize(rowH - 4, rowH - 4)
+          r["icon" .. k] = lib.Icone(r, rowH - 4)
         end
-        local fs = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local fs = lib.Texte(r)
         fs:SetJustifyH(c.align or "LEFT")
         fs:SetWordWrap(false)
         r.cells[k] = fs
@@ -395,7 +385,7 @@ function lib.Tableau(parent, cols, opts)
         r.item = item
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
-        r.bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
+        r.bg:SetColorTexture(lib.Couleur("carte", i % 2 == 0 and 0 or 0.9))
         for k, c in ipairs(cols) do
           if c.button then
             local label = c.button(item)
@@ -422,6 +412,7 @@ function lib.Tableau(parent, cols, opts)
     arrows()
     ns.trierLignes(self.data, cols, self.sort)
     content:SetHeight(math.max(1, #self.data * rowH))
+    scroll.ScrollBar:SetShown(#self.data * rowH > scroll:GetHeight() + 1)
     if scroll:GetVerticalScroll() > math.max(0, #self.data * rowH - scroll:GetHeight()) then scroll:SetVerticalScroll(0) end
     render()
   end

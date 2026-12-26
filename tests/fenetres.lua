@@ -1,13 +1,15 @@
--- La fenêtre du socle au look du jeu (#102) : cadre Blizzard, redimensionnable, place et taille retenues dans
+-- La fenêtre du socle (#102) : la feuille du carnet, redimensionnable, place et taille retenues dans
 -- AzerothCommuneDB.fenetres[nom] ; colonne extensible d'un tableau.
 local lib = AzerothCommune
 
-test("fenêtre : cadre du jeu sans portrait, titre et croix du gabarit, Échap la ferme", function()
+test("fenêtre : une feuille du carnet, son titre souligné et sa croix, Échap la ferme", function()
     local f = lib.Fenetre("AzerothCommuneTestCadre", "Essai", 400, 300)
-    assertNotNil(f.NineSlice, "le cadre de ButtonFrameTemplate")
-    assertTrue(not f:GetPortrait():IsShown(), "portrait caché")
+    assertNil(f.NineSlice, "plus de cadre du jeu")
     assertEquals("Essai", f.title:GetText())
-    assertEquals(f:GetTitleText(), f.title, "f.title est le titre du gabarit")
+    local court = f.title.trait:GetWidth()
+    f:SetTitle("Un titre bien plus long que le premier")
+    assertEquals("Un titre bien plus long que le premier", f.title:GetText())
+    assertTrue(f.title.trait:GetWidth() > court and f.title.trait:GetWidth() <= 92, "le trait suit le titre, 92 au plus")
     assertNotNil(f.CloseButton)
     local echap = false
     for _, n in ipairs(UISpecialFrames) do if n == "AzerothCommuneTestCadre" then echap = true end end
@@ -218,13 +220,35 @@ async_test("tableau : la colonne extensible prend la largeur gagnée par la fen�
     end)
 end)
 
-test("recherche d'objets : la liste prend le fond des bulles d'aide du jeu", function()
+async_test("défilement : la barre n'est là que si le contenu déborde", function(done)
+    local f = lib.Fenetre("AzerothCommuneTestDefilement", "Défilement", 400, 300)
+    f:Show()
+    local s = lib.Defilement(f)
+    s:SetPoint("TOPLEFT", 14, -40)
+    s:SetSize(200, 100)
+    local contenu = CreateFrame("Frame", nil, s)
+    contenu:SetSize(200, 50)
+    s:SetScrollChild(contenu)
+    ensuite(done, function()
+        assertFalse(s.ScrollBar:IsShown(), "tout tient : pas de barre")
+        contenu:SetHeight(400)
+        ensuite(done, function()
+            done(function()
+                assertTrue(s.ScrollBar:IsShown(), "ça déborde : la barre")
+                f:Hide()
+            end)
+        end)
+    end)
+end)
+
+test("recherche d'objets : la liste des suggestions est une carte", function()
     local f = lib.Fenetre("AzerothCommuneTestBulle", "Bulle", 400, 300)
-    local qty = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    local qty = lib.Champ(f)
     lib.RechercheObjets(f, qty, function() end)
     local liste
-    for _, c in ipairs({ f:GetChildren() }) do if c.layoutType == "TooltipDefaultLayout" then liste = c end end
-    assertNotNil(liste, "la liste est un TooltipBackdropTemplate")
+    for _, c in ipairs({ f:GetChildren() }) do if c.choisie then liste = c end end
+    assertNotNil(liste, "une carte choisie (bord prune)")
+    assertFalse(liste:IsShown(), "cachée tant qu'on ne tape rien")
 end)
 
 test("tableau : un onglet caché pendant que la fenêtre s'élargit se remet en place au rafraîchissement", function()
