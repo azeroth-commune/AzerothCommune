@@ -9,7 +9,8 @@ return {
       e64d4d = "brique", ff4040 = "brique", ffd100 = "ambre", e6994d = "ambre", ff9933 = "ambre", ["4dccd9"] = "ardoise", a98fff = "mauve" }) do
       assert(encre(code) == hex(nom), code .. " : " .. nom .. " attendu, " .. tostring(encre(code)))
     end
-    assert(encre("0070dd") == "0070dd" and encre("a335ee") == "a335ee", "le bleu et le violet des objets se lisent sur le papier")
+    assert(encre("0070dd") == hex("ardoise") and encre("a335ee") == hex("mauve"), "le bleu et le violet des objets, trop clairs pour le papier")
+    assert(encre("402060") == "402060", "une couleur qui se lit déjà ne bouge pas")
     ITEM_QUALITY_COLORS = { [2] = { r = 0.12, g = 1, b = 0 } }
     assert(lib.SurPapier("2 × |cnIQ2:|Hitem:1|h[Cape]|h|r") == "2 × |cff" .. hex("olive") .. "|Hitem:1|h[Cape]|h|r", "la qualité d'un objet")
     ITEM_QUALITY_COLORS = nil
@@ -28,7 +29,7 @@ return {
     t:SetText(secret)
     assert(vu == secret and t:GetText() == secret, "la valeur secrète affichée, l'ancien texte oublié")
     issecretvalue = vrai
-    -- Chaque encre de texte se lit sur le papier et sur une carte (contraste 4,5).
+    -- Chaque encre de texte se lit sur le papier et sur une carte (contraste 5,5).
     local function lum(nom)
       local s, k = 0, { 0.2126, 0.7152, 0.0722 }
       for i, v in ipairs({ lib.Couleur(nom) }) do if k[i] then s = s + k[i] * (v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4) end end
@@ -37,7 +38,7 @@ return {
     for _, nom in ipairs({ "encre", "prune", "taupe", "olive", "ambre", "ambre_fonce", "brique", "ardoise", "mauve" }) do
       for _, fond in ipairs({ "papier", "carte" }) do
         local c = (lum(fond) + 0.05) / (lum(nom) + 0.05)
-        assert(c >= 4.5, ("%s sur %s : contraste %.1f"):format(nom, fond, c))
+        assert(c >= 5.5, ("%s sur %s : contraste %.1f"):format(nom, fond, c))
       end
     end
     assert(not pcall(lib.Couleur, "vert pomme"), "une couleur hors du nuancier est refusée")

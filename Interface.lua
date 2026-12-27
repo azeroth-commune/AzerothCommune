@@ -228,8 +228,8 @@ function ns.trierLignes(list, cols, sort)
 end
 
 -- Un vrai tableau : en-têtes cliquables (clic = trier sur cette colonne, re-clic = sens inverse), tri gardé dans
--- opts.store[opts.name] (une table des SavedVariables de l'add-on ; sans store, le tri dure la session), une ligne sur deux
--- claire, le papier pointillé visible entre elles, défilement.
+-- opts.store[opts.name] (une table des SavedVariables de l'add-on ; sans store, le tri dure la session), un filet sous
+-- chaque ligne (celles d'un cahier), défilement.
 --   cols : { key, title, w, get = function(ligne) → valeur de tri, fmt = function(valeur, ligne) → texte,
 --            align = "LEFT"/"RIGHT", asc = true (premier clic croissant), icon = function(ligne) → texture,
 --            button = function(ligne) → libellé (nil : pas de bouton), et false s'il n'y a rien à faire (grisé),
@@ -338,8 +338,11 @@ function lib.Tableau(parent, cols, opts)
     local r = CreateFrame("Frame", nil, content)
     r:SetHeight(rowH)
     r:EnableMouse(true)
-    r.bg = r:CreateTexture(nil, "BACKGROUND")
-    r.bg:SetAllPoints()
+    local filet = r:CreateTexture(nil, "BACKGROUND") -- une ligne de cahier sous chaque ligne (pas de rayures, 27/12/2026)
+    filet:SetColorTexture(lib.Couleur("trait", 0.6))
+    filet:SetPoint("BOTTOMLEFT")
+    filet:SetPoint("BOTTOMRIGHT")
+    filet:SetHeight(1)
     r.hl = r:CreateTexture(nil, "HIGHLIGHT")
     r.hl:SetAllPoints()
     r.hl:SetColorTexture(lib.Couleur("rose", 0.3))
@@ -386,7 +389,6 @@ function lib.Tableau(parent, cols, opts)
         r.item = item
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
-        r.bg:SetColorTexture(lib.Couleur("carte", i % 2 == 0 and 0 or 0.9))
         for k, c in ipairs(cols) do
           if c.button then
             local label, possible = c.button(item)

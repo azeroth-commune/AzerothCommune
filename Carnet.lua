@@ -1,4 +1,4 @@
--- Azeroth Commune : le carnet, le look de toutes nos fenêtres (26/12/2026) : papier crème pointillé, encre prune, titres à la
+-- Azeroth Commune : le carnet, le look de toutes nos fenêtres (26/12/2026) : papier beige pointillé, encre prune, titres à la
 -- main, cartes à liseré. Le modèle : la page « Quand poser à l'HV » de l'atelier (research/negoce/carte-prix/index.html).
 -- Chaque élément est un vrai widget du jeu, rendu tel quel : l'appelant garde SetPoint, SetSize, SetText, SetScript…
 -- Le texte est foncé sur fond clair, l'inverse du jeu : les codes couleur d'un texte (|cff…, liens d'objets) sont traduits
@@ -12,15 +12,17 @@ local MEDIA = "Interface\\AddOns\\AzerothCommune\\media\\"
 ---------------------------------------------------------------------------------------------------
 -- Couleurs. Une couleur garde son sens partout : olive = vas-y, ambre = attends, brique = alerte, ardoise = information,
 -- mauve = les autres, taupe = secondaire. « _clair » et « _pale » : les fonds de la même teinte.
+-- Le papier est un beige rosé à mi-lumière (27/12/2026) : le crème presque blanc de la page web éblouissait en jeu (240 nits en
+-- HDR, au milieu d'un décor sombre) et tirait vers le vert.
 local NUANCIER = {
-  papier = "f7f2e9", points = "e8dfcf", carte = "fffdf8", trait = "ddd5d4",
-  encre = "483355", prune = "432d42", creme = "f3e7e4", rose = "d6b7b1", taupe = "765c57", efface = "9b8a83",
-  olive = "525810", olive_clair = "d2d8ae", olive_pale = "e9edd3",
-  ambre = "8a5a12", ambre_fonce = "5e3b08", ambre_clair = "e6c894", ambre_pale = "f8ecd3",
-  brique = "8c2d2b", brique_clair = "e0aaa5", brique_pale = "f7e3df",
-  ardoise = "395574", ardoise_clair = "b9c6d5", ardoise_pale = "e6ebf0",
-  sable = "ecd9b4", sauge = "d3dabb", ciel = "c3d0dd", lilas = "d5c8da", -- les intercalaires (des teintes sans signification)
-  mauve = "76587f", vert = "808c33", bleu = "4f739c", rouge = "c2534c",
+  papier = "d6c7b9", points = "cab9ab", carte = "e6dacf", trait = "bbaa9e",
+  encre = "1d1026", prune = "3a2540", creme = "f3e3d9", rose = "bf8f86", taupe = "543c37", efface = "7a6459",
+  olive = "2a4b06", olive_clair = "b9c088", olive_pale = "ccd0a6",
+  ambre = "703600", ambre_fonce = "4a2d05", ambre_clair = "d9b473", ambre_pale = "e6d0a6",
+  brique = "8a1620", brique_clair = "dda9a1", brique_pale = "e2bfb6",
+  ardoise = "17478a", ardoise_clair = "b0bfce", ardoise_pale = "c6ced6",
+  sable = "dcbf8e", sauge = "b9c29a", ciel = "a6b7c8", lilas = "bda9c6", -- les intercalaires (des teintes sans signification)
+  mauve = "6a2490", vert = "6b7722", bleu = "3f6390", rouge = "b0443d",
 }
 local couleurs = {}
 for nom, h in pairs(NUANCIER) do
@@ -36,15 +38,14 @@ local function teinte(c, v, b, a) -- « olive » (et sa transparence), ou r, g, 
   return c, v, b, a or 1
 end
 
--- L'encre d'une couleur prévue pour le fond sombre du jeu : elle-même si elle se lit sur une carte (contraste 4,5, comme le
--- bleu ou le violet des objets), sinon l'encre du carnet de la même teinte.
+-- L'encre d'une couleur prévue pour le fond sombre du jeu : elle-même si elle se lit sur le papier (contraste 4,5), sinon l'encre du carnet de la même teinte.
 local function lumiere(r, g, b)
   local function f(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 end
-local CARTE = lumiere(unpack(couleurs.carte))
+local PAPIER = lumiere(unpack(couleurs.papier))
 local function nomEncre(r, g, b)
-  if (CARTE + 0.05) / (lumiere(r, g, b) + 0.05) >= 4.5 then return end
+  if (PAPIER + 0.05) / (lumiere(r, g, b) + 0.05) >= 4.5 then return end
   local haut, bas = math.max(r, g, b), math.min(r, g, b)
   if haut - bas < 0.16 * haut then return haut > 0.8 and "encre" or "taupe" end -- blanc, gris
   local d = haut - bas
