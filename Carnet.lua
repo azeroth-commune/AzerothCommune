@@ -86,6 +86,12 @@ end
 local function surPapier(s) return recolorer(s, code, codeNomme, "|r") end
 lib.SurPapier = surPapier
 local function sansCouleur(s) return recolorer(s, "", "", "") end
+-- Un lien s'affiche sans ses crochets (28/12/2026) : ils servent au chat ; ici, l'icône et la couleur disent déjà l'objet. Le
+-- lien reste entier dessous (|H…|h), et GetText rend le texte donné, crochets compris.
+local function sansCrochets(s)
+  if secrete(s) or type(s) ~= "string" then return s end
+  return (s:gsub("|h%[([^|]*)%]|h", "|h%1|h"))
+end
 
 ---------------------------------------------------------------------------------------------------
 -- Polices : Excalifont (titres, étiquettes, boutons ; une seule graisse), Gelasio (texte ; en italique, les mentions). Ce sont
@@ -118,7 +124,7 @@ local function encrer(w)
   for _, methode in ipairs({ "SetText", "SetTextToFit" }) do
     local ecrire = w[methode]
     w[methode] = ecrire and function(self, s)
-      local encre = (self.plein and sansCouleur or surPapier)(s)
+      local encre = sansCrochets((self.plein and sansCouleur or surPapier)(s))
       self.donne = nil
       if not secrete(s) and encre ~= s then self.donne = s end
       return ecrire(self, encre)
@@ -493,7 +499,7 @@ local function encrerEntrees(description)
       if t then
         t:SetFontObject("CarnetTexte")
         t:SetTextColor(lib.Couleur(e:IsEnabled() and "encre" or "efface"))
-        if e.text then t:SetTextToFit(surPapier(e.text)) end
+        if e.text then t:SetTextToFit(sansCrochets(surPapier(e.text))) end
       end
     end)
     encrerEntrees(e)

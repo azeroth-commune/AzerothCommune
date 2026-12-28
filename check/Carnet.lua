@@ -26,6 +26,8 @@ return {
     local t = lib.Texte({ CreateFontString = function() return { SetText = function(_, s) vu = s end, GetText = function() return vu end } end })
     t:SetText("|cffffffffavant|r")
     assert(t:GetText() == "|cffffffffavant|r" and vu ~= t:GetText(), "le texte d'origine rendu, l'encre affichée")
+    t:SetText("2 × |Hitem:1:|h[Cape [bleue]]|h, ||h[non]||h")
+    assert(vu == "2 × |Hitem:1:|hCape [bleue]|h, ||h[non]||h" and t:GetText():find("[Cape", 1, true), "un lien sans crochets à l'écran, entier dans GetText")
     t:SetText(secret)
     assert(vu == secret and t:GetText() == secret, "la valeur secrète affichée, l'ancien texte oublié")
     issecretvalue = vrai
